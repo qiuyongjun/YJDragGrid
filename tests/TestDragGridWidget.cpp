@@ -119,33 +119,36 @@ QStringList objectNames(const QList<QWidget *> &widgets)
     return names;
 }
 
+// 显式构造携带按键状态的鼠标事件：Qt 5.15 的 QTest::mouseMove(QWidget *) 只移动
+// 真实光标、不派发事件（offscreen 下等于空操作），拖拽因此根本无法开始。
+// 事件必须发给网格本身：mousePressEvent 内部用 childAt() 反查命中的卡片，
+// 这样才能覆盖 dragHandle 的命中判定。
+void sendMouseToGrid(DragGridWidget *grid, QEvent::Type type, const QPoint &pos,
+                     Qt::MouseButton button, Qt::MouseButtons buttons)
+{
+    QMouseEvent event(type, pos, grid->mapToGlobal(pos), button, buttons, Qt::NoModifier);
+    QCoreApplication::sendEvent(grid, &event);
+}
+
 void dragThroughPoints(DragGridWidget *grid, const QPoint &from,
                        const QList<QPoint> &waypoints, const QPoint &to)
 {
     // 与 dragFromTo 相同的事件序列，但支持任意多个中间 move 事件：
     // 稳态落点行为（占位符已离位、被拖项原始索引 ≠ 当前占位索引）
     // 需要至少一次使占位符移动的 move 才能覆盖。
-    // Qt 5.15 的 QTest::mouseMove 对 QWidget 只移动真实光标、不派发鼠标事件
-    // （offscreen 下等于空操作），这里显式构造携带 LeftButton 的 QMouseEvent。
-    auto sendMouse = [grid](QEvent::Type type, const QPoint &pos,
-                            Qt::MouseButton button, Qt::MouseButtons buttons) {
-        QMouseEvent event(type, pos, grid->mapToGlobal(pos), button, buttons, Qt::NoModifier);
-        QCoreApplication::sendEvent(grid, &event);
-    };
-
     grid->activateWindow();
     QCoreApplication::processEvents();
 
-    sendMouse(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
-    sendMouse(QEvent::MouseMove, from + QPoint(30, 0), Qt::NoButton, Qt::LeftButton);
+    sendMouseToGrid(grid, QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+    sendMouseToGrid(grid, QEvent::MouseMove, from + QPoint(30, 0), Qt::NoButton, Qt::LeftButton);
     QCoreApplication::processEvents();
     for (const QPoint &waypoint : waypoints) {
-        sendMouse(QEvent::MouseMove, waypoint, Qt::NoButton, Qt::LeftButton);
+        sendMouseToGrid(grid, QEvent::MouseMove, waypoint, Qt::NoButton, Qt::LeftButton);
         QCoreApplication::processEvents();
     }
-    sendMouse(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton);
+    sendMouseToGrid(grid, QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton);
     QCoreApplication::processEvents();
-    sendMouse(QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton);
+    sendMouseToGrid(grid, QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton);
     QCoreApplication::processEvents();
 }
 
@@ -155,23 +158,15 @@ void dragFromTo(DragGridWidget *grid, const QPoint &from, const QPoint &to)
 }
 
 // 按下并移动到目标点，不释放：调用方可在拖拽中插入断言或外部变化。
-// 不能依赖 QTest::mouseMove（Qt 5.15 对 QWidget 只移动光标、不派发事件），
-// 与 dragThroughPoints 一样显式构造携带 LeftButton 的 QMouseEvent。
 void beginMouseDrag(DragGridWidget *grid, const QPoint &from, const QPoint &to)
 {
-    auto sendMouse = [grid](QEvent::Type type, const QPoint &pos,
-                            Qt::MouseButton button, Qt::MouseButtons buttons) {
-        QMouseEvent event(type, pos, grid->mapToGlobal(pos), button, buttons, Qt::NoModifier);
-        QCoreApplication::sendEvent(grid, &event);
-    };
-
     grid->activateWindow();
     QCoreApplication::processEvents();
 
-    sendMouse(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
-    sendMouse(QEvent::MouseMove, from + QPoint(30, 0), Qt::NoButton, Qt::LeftButton);
+    sendMouseToGrid(grid, QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+    sendMouseToGrid(grid, QEvent::MouseMove, from + QPoint(30, 0), Qt::NoButton, Qt::LeftButton);
     QCoreApplication::processEvents();
-    sendMouse(QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton);
+    sendMouseToGrid(grid, QEvent::MouseMove, to, Qt::NoButton, Qt::LeftButton);
     QCoreApplication::processEvents();
 }
 
@@ -528,16 +523,10 @@ void TestDragGridWidget::mouseDrag_smallMoveKeepsGhostAnchored()
     prepareGrid(&grid, first, second, third);
     grid.setDragEnabled(true);
 
-    auto sendMouse = [&grid](QEvent::Type type, const QPoint &pos,
-                             Qt::MouseButton button, Qt::MouseButtons buttons) {
-        QMouseEvent event(type, pos, grid.mapToGlobal(pos), button, buttons, Qt::NoModifier);
-        QCoreApplication::sendEvent(&grid, &event);
-    };
-
     const QPoint pressPos = second->geometry().topLeft() + QPoint(24, 24);
     const QPoint movePos = pressPos + QPoint(-16, 0);
-    sendMouse(QEvent::MouseButtonPress, pressPos, Qt::LeftButton, Qt::LeftButton);
-    sendMouse(QEvent::MouseMove, movePos, Qt::NoButton, Qt::LeftButton);
+    sendMouseToGrid(&grid, QEvent::MouseButtonPress, pressPos, Qt::LeftButton, Qt::LeftButton);
+    sendMouseToGrid(&grid, QEvent::MouseMove, movePos, Qt::NoButton, Qt::LeftButton);
     QCoreApplication::processEvents();
 
     auto *ghost = grid.findChild<QLabel *>(QStringLiteral("GridDragGhost"));
@@ -561,19 +550,13 @@ void TestDragGridWidget::mouseDrag_releaseAtOriginalIndexRestoresGeometry()
     grid.setAnimationDuration(200);
     grid.setDragEnabled(true);
 
-    auto sendMouse = [&grid](QEvent::Type type, const QPoint &pos,
-                             Qt::MouseButton button, Qt::MouseButtons buttons) {
-        QMouseEvent event(type, pos, grid.mapToGlobal(pos), button, buttons, Qt::NoModifier);
-        QCoreApplication::sendEvent(&grid, &event);
-    };
-
     const QRect originalGeometry = second->geometry();
     const QPoint pressPos = second->geometry().topLeft() + QPoint(24, 24);
     const QPoint releasePos = pressPos + QPoint(-16, 0);
-    sendMouse(QEvent::MouseButtonPress, pressPos, Qt::LeftButton, Qt::LeftButton);
-    sendMouse(QEvent::MouseMove, releasePos, Qt::NoButton, Qt::LeftButton);
+    sendMouseToGrid(&grid, QEvent::MouseButtonPress, pressPos, Qt::LeftButton, Qt::LeftButton);
+    sendMouseToGrid(&grid, QEvent::MouseMove, releasePos, Qt::NoButton, Qt::LeftButton);
     QCoreApplication::processEvents();
-    sendMouse(QEvent::MouseButtonRelease, releasePos, Qt::LeftButton, Qt::NoButton);
+    sendMouseToGrid(&grid, QEvent::MouseButtonRelease, releasePos, Qt::LeftButton, Qt::NoButton);
     QCoreApplication::processEvents();
 
     QCOMPARE(objectNames(grid.widgets()), QStringList({QStringLiteral("first"),
@@ -691,14 +674,8 @@ void TestDragGridWidget::externalDelete_duringDrag_cleansUp()
     grid.setDragEnabled(true);
     QSignalSpy orderSpy(&grid, &DragGridWidget::orderChanged);
 
-    auto sendMouse = [&grid](QEvent::Type type, const QPoint &pos,
-                             Qt::MouseButton button, Qt::MouseButtons buttons) {
-        QMouseEvent event(type, pos, grid.mapToGlobal(pos), button, buttons, Qt::NoModifier);
-        QCoreApplication::sendEvent(&grid, &event);
-    };
-
-    sendMouse(QEvent::MouseButtonPress, first->geometry().center(), Qt::LeftButton, Qt::LeftButton);
-    sendMouse(QEvent::MouseMove, second->geometry().center() + QPoint(60, 0), Qt::NoButton, Qt::LeftButton);
+    sendMouseToGrid(&grid, QEvent::MouseButtonPress, first->geometry().center(), Qt::LeftButton, Qt::LeftButton);
+    sendMouseToGrid(&grid, QEvent::MouseMove, second->geometry().center() + QPoint(60, 0), Qt::NoButton, Qt::LeftButton);
     QCoreApplication::processEvents();
     QVERIFY(grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
 
@@ -880,18 +857,12 @@ void TestDragGridWidget::removeWidget_betweenPressAndMove_doesNotEnterDrag()
     grid.setDragEnabled(true);
     QSignalSpy orderSpy(&grid, &DragGridWidget::orderChanged);
 
-    auto sendMouse = [&grid](QEvent::Type type, const QPoint &pos,
-                             Qt::MouseButton button, Qt::MouseButtons buttons) {
-        QMouseEvent event(type, pos, grid.mapToGlobal(pos), button, buttons, Qt::NoModifier);
-        QCoreApplication::sendEvent(&grid, &event);
-    };
-
-    sendMouse(QEvent::MouseButtonPress, first->geometry().center(), Qt::LeftButton, Qt::LeftButton);
+    sendMouseToGrid(&grid, QEvent::MouseButtonPress, first->geometry().center(), Qt::LeftButton, Qt::LeftButton);
     grid.removeWidget(first); // 程序移除按住的控件，所有权回到调用者
     QCoreApplication::processEvents();
 
-    sendMouse(QEvent::MouseMove, second->geometry().center() + QPoint(80, 0),
-              Qt::NoButton, Qt::LeftButton);
+    sendMouseToGrid(&grid, QEvent::MouseMove, second->geometry().center() + QPoint(80, 0),
+                    Qt::NoButton, Qt::LeftButton);
     QCoreApplication::processEvents();
 
     QVERIFY(!grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
@@ -957,15 +928,9 @@ void TestDragGridWidget::mouseDrag_ghostSizeHonorsScale()
     grid.setGhostScale(1.5);
     grid.setDragEnabled(true);
 
-    auto sendMouse = [&grid](QEvent::Type type, const QPoint &pos,
-                             Qt::MouseButton button, Qt::MouseButtons buttons) {
-        QMouseEvent event(type, pos, grid.mapToGlobal(pos), button, buttons, Qt::NoModifier);
-        QCoreApplication::sendEvent(&grid, &event);
-    };
-
     const QPoint pressPos = first->geometry().center();
-    sendMouse(QEvent::MouseButtonPress, pressPos, Qt::LeftButton, Qt::LeftButton);
-    sendMouse(QEvent::MouseMove, pressPos + QPoint(30, 0), Qt::NoButton, Qt::LeftButton);
+    sendMouseToGrid(&grid, QEvent::MouseButtonPress, pressPos, Qt::LeftButton, Qt::LeftButton);
+    sendMouseToGrid(&grid, QEvent::MouseMove, pressPos + QPoint(30, 0), Qt::NoButton, Qt::LeftButton);
     QCoreApplication::processEvents();
 
     auto *ghost = grid.findChild<QLabel *>(QStringLiteral("GridDragGhost"));
@@ -1064,15 +1029,9 @@ void TestDragGridWidget::placeholder_isVisibleWithoutStyleSheet()
     prepareGrid(&grid, first, second);
     grid.setDragEnabled(true);
 
-    auto sendMouse = [&grid](QEvent::Type type, const QPoint &pos,
-                             Qt::MouseButton button, Qt::MouseButtons buttons) {
-        QMouseEvent event(type, pos, grid.mapToGlobal(pos), button, buttons, Qt::NoModifier);
-        QCoreApplication::sendEvent(&grid, &event);
-    };
-
     const QPoint pressPos = first->geometry().center();
-    sendMouse(QEvent::MouseButtonPress, pressPos, Qt::LeftButton, Qt::LeftButton);
-    sendMouse(QEvent::MouseMove, pressPos + QPoint(30, 0), Qt::NoButton, Qt::LeftButton);
+    sendMouseToGrid(&grid, QEvent::MouseButtonPress, pressPos, Qt::LeftButton, Qt::LeftButton);
+    sendMouseToGrid(&grid, QEvent::MouseMove, pressPos + QPoint(30, 0), Qt::NoButton, Qt::LeftButton);
     QCoreApplication::processEvents();
 
     auto *placeholder = grid.findChild<QFrame *>(QStringLiteral("GridPlaceholder"));
@@ -1214,15 +1173,9 @@ void TestDragGridWidget::externalDelete_otherCardDuringDrag_keepsPlaceholderInRa
     prepareGrid(&grid, first, second, third);
     grid.setDragEnabled(true);
 
-    auto sendMouse = [&grid](QEvent::Type type, const QPoint &pos,
-                             Qt::MouseButton button, Qt::MouseButtons buttons) {
-        QMouseEvent event(type, pos, grid.mapToGlobal(pos), button, buttons, Qt::NoModifier);
-        QCoreApplication::sendEvent(&grid, &event);
-    };
-
-    sendMouse(QEvent::MouseButtonPress, first->geometry().center(), Qt::LeftButton, Qt::LeftButton);
-    sendMouse(QEvent::MouseMove, third->geometry().center() + QPoint(60, 0),
-              Qt::NoButton, Qt::LeftButton);
+    sendMouseToGrid(&grid, QEvent::MouseButtonPress, first->geometry().center(), Qt::LeftButton, Qt::LeftButton);
+    sendMouseToGrid(&grid, QEvent::MouseMove, third->geometry().center() + QPoint(60, 0),
+                    Qt::NoButton, Qt::LeftButton);
     QCoreApplication::processEvents();
 
     auto *layout = qobject_cast<YJDragGrid::DragGridLayout *>(grid.layout());
@@ -1243,10 +1196,10 @@ void TestDragGridWidget::externalDelete_otherCardDuringDrag_keepsPlaceholderInRa
     QCOMPARE(placeholder->geometry(),
              layout->placeholderRectAt(layout->placeholderIndex()));
 
-    sendMouse(QEvent::MouseMove, second->geometry().center(), Qt::NoButton, Qt::LeftButton);
+    sendMouseToGrid(&grid, QEvent::MouseMove, second->geometry().center(), Qt::NoButton, Qt::LeftButton);
     QCoreApplication::processEvents();
-    sendMouse(QEvent::MouseButtonRelease, second->geometry().center(),
-              Qt::LeftButton, Qt::NoButton);
+    sendMouseToGrid(&grid, QEvent::MouseButtonRelease, second->geometry().center(),
+                    Qt::LeftButton, Qt::NoButton);
     QCoreApplication::processEvents();
 
     QCOMPARE(grid.widgets().size(), 2);
@@ -1265,16 +1218,10 @@ void TestDragGridWidget::resizeDuringDrag_refreshesPlaceholderGeometry()
     prepareGrid(&grid, first, second, third);
     grid.setDragEnabled(true);
 
-    auto sendMouse = [&grid](QEvent::Type type, const QPoint &pos,
-                             Qt::MouseButton button, Qt::MouseButtons buttons) {
-        QMouseEvent event(type, pos, grid.mapToGlobal(pos), button, buttons, Qt::NoModifier);
-        QCoreApplication::sendEvent(&grid, &event);
-    };
-
-    sendMouse(QEvent::MouseButtonPress, first->geometry().center(),
-              Qt::LeftButton, Qt::LeftButton);
-    sendMouse(QEvent::MouseMove, third->geometry().center() + QPoint(60, 0),
-              Qt::NoButton, Qt::LeftButton);
+    sendMouseToGrid(&grid, QEvent::MouseButtonPress, first->geometry().center(),
+                    Qt::LeftButton, Qt::LeftButton);
+    sendMouseToGrid(&grid, QEvent::MouseMove, third->geometry().center() + QPoint(60, 0),
+                    Qt::NoButton, Qt::LeftButton);
     QCoreApplication::processEvents();
 
     auto *layout = qobject_cast<YJDragGrid::DragGridLayout *>(grid.layout());
@@ -1297,8 +1244,8 @@ void TestDragGridWidget::resizeDuringDrag_refreshesPlaceholderGeometry()
     QCOMPARE(placeholder->geometry(), layout->placeholderRectAt(layout->placeholderIndex()));
     QVERIFY(placeholder->width() > initialWidth);
 
-    sendMouse(QEvent::MouseButtonRelease, third->geometry().center(),
-              Qt::LeftButton, Qt::NoButton);
+    sendMouseToGrid(&grid, QEvent::MouseButtonRelease, third->geometry().center(),
+                    Qt::LeftButton, Qt::NoButton);
     QCoreApplication::processEvents();
 }
 
@@ -1317,16 +1264,10 @@ void TestDragGridWidget::externalDeleteBeforePlaceholder_keepsDropSlot()
     QCoreApplication::processEvents();
     grid.setDragEnabled(true);
 
-    auto sendMouse = [&grid](QEvent::Type type, const QPoint &pos,
-                             Qt::MouseButton button, Qt::MouseButtons buttons) {
-        QMouseEvent event(type, pos, grid.mapToGlobal(pos), button, buttons, Qt::NoModifier);
-        QCoreApplication::sendEvent(&grid, &event);
-    };
-
     const QPoint releasePos = third->geometry().center() + QPoint(60, 0);
-    sendMouse(QEvent::MouseButtonPress, first->geometry().center(),
-              Qt::LeftButton, Qt::LeftButton);
-    sendMouse(QEvent::MouseMove, releasePos, Qt::NoButton, Qt::LeftButton);
+    sendMouseToGrid(&grid, QEvent::MouseButtonPress, first->geometry().center(),
+                    Qt::LeftButton, Qt::LeftButton);
+    sendMouseToGrid(&grid, QEvent::MouseMove, releasePos, Qt::NoButton, Qt::LeftButton);
     QCoreApplication::processEvents();
 
     auto *layout = qobject_cast<YJDragGrid::DragGridLayout *>(grid.layout());
@@ -1346,7 +1287,7 @@ void TestDragGridWidget::externalDeleteBeforePlaceholder_keepsDropSlot()
     QVERIFY(placeholder->isVisible());
     QCOMPARE(placeholder->geometry(), layout->placeholderRectAt(1));
 
-    sendMouse(QEvent::MouseButtonRelease, releasePos, Qt::LeftButton, Qt::NoButton);
+    sendMouseToGrid(&grid, QEvent::MouseButtonRelease, releasePos, Qt::LeftButton, Qt::NoButton);
     QCoreApplication::processEvents();
 
     QCOMPARE(objectNames(grid.widgets()), QStringList({QStringLiteral("third"),
@@ -1487,14 +1428,9 @@ void TestDragGridWidget::mousePressDuringKeyboardDrag_doesNotHideCard()
     QCoreApplication::processEvents();
     QVERIFY(grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
 
-    auto sendMouse = [&grid](QEvent::Type type, const QPoint &pos,
-                             Qt::MouseButton button, Qt::MouseButtons buttons) {
-        QMouseEvent event(type, pos, grid.mapToGlobal(pos), button, buttons, Qt::NoModifier);
-        QCoreApplication::sendEvent(&grid, &event);
-    };
     const QPoint clickPos = second->geometry().center();
-    sendMouse(QEvent::MouseButtonPress, clickPos, Qt::LeftButton, Qt::LeftButton);
-    sendMouse(QEvent::MouseButtonRelease, clickPos, Qt::LeftButton, Qt::NoButton);
+    sendMouseToGrid(&grid, QEvent::MouseButtonPress, clickPos, Qt::LeftButton, Qt::LeftButton);
+    sendMouseToGrid(&grid, QEvent::MouseButtonRelease, clickPos, Qt::LeftButton, Qt::NoButton);
     QCoreApplication::processEvents();
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     QCoreApplication::processEvents();
@@ -1615,27 +1551,21 @@ void TestDragGridWidget::dragHandle_restrictsDragToHandleSubtree()
     grid.setDragHandle(handle);
     grid.setDragEnabled(true);
 
-    auto sendMouse = [&grid](QEvent::Type type, const QPoint &pos,
-                             Qt::MouseButton button, Qt::MouseButtons buttons) {
-        QMouseEvent event(type, pos, grid.mapToGlobal(pos), button, buttons, Qt::NoModifier);
-        QCoreApplication::sendEvent(&grid, &event);
-    };
-
     // 手柄之外按下并越过阈值：不得启动拖拽。
     const QPoint outsidePress = second->geometry().center();
-    sendMouse(QEvent::MouseButtonPress, outsidePress, Qt::LeftButton, Qt::LeftButton);
-    sendMouse(QEvent::MouseMove, outsidePress + QPoint(40, 0), Qt::NoButton, Qt::LeftButton);
+    sendMouseToGrid(&grid, QEvent::MouseButtonPress, outsidePress, Qt::LeftButton, Qt::LeftButton);
+    sendMouseToGrid(&grid, QEvent::MouseMove, outsidePress + QPoint(40, 0), Qt::NoButton, Qt::LeftButton);
     QCoreApplication::processEvents();
     QVERIFY(!grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
     QVERIFY(second->isVisible());
-    sendMouse(QEvent::MouseButtonRelease, outsidePress + QPoint(40, 0),
-              Qt::LeftButton, Qt::NoButton);
+    sendMouseToGrid(&grid, QEvent::MouseButtonRelease, outsidePress + QPoint(40, 0),
+                    Qt::LeftButton, Qt::NoButton);
     QCoreApplication::processEvents();
 
     // 手柄内按下：正常拾取卡片并生成拖拽镜像。
     const QPoint handlePress = handle->mapTo(&grid, handle->rect().center());
-    sendMouse(QEvent::MouseButtonPress, handlePress, Qt::LeftButton, Qt::LeftButton);
-    sendMouse(QEvent::MouseMove, handlePress + QPoint(40, 0), Qt::NoButton, Qt::LeftButton);
+    sendMouseToGrid(&grid, QEvent::MouseButtonPress, handlePress, Qt::LeftButton, Qt::LeftButton);
+    sendMouseToGrid(&grid, QEvent::MouseMove, handlePress + QPoint(40, 0), Qt::NoButton, Qt::LeftButton);
     QCoreApplication::processEvents();
     QVERIFY(grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
 

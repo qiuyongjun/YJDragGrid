@@ -22,6 +22,7 @@ else()
 endif()
 
 target_link_libraries(YJDragGridDemo PRIVATE YJDragGrid::YJDragGrid Qt${QT_VERSION_MAJOR}::Widgets)
+yjdraggrid_apply_warnings(YJDragGridDemo)
 
 set(QSS_FILE "${CMAKE_CURRENT_SOURCE_DIR}/style.qss")
 add_custom_command(TARGET YJDragGridDemo POST_BUILD

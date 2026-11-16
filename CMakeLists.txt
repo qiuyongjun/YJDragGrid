@@ -27,6 +27,29 @@ option(YJDRAGGRID_BUILD_DEMO "Compatibility alias for YJDRAGGRID_BUILD_EXAMPLES"
 option(YJDRAGGRID_BUILD_TESTS "Build YJDragGrid tests" ${YJDRAGGRID_IS_TOP_LEVEL})
 option(YJDRAGGRID_INSTALL "Install YJDragGrid targets and headers" ON)
 option(YJDRAGGRID_INSTALL_EXAMPLES "Install YJDragGrid example applications" OFF)
+option(YJDRAGGRID_ENABLE_WARNINGS "Enable GCC/Clang warnings for YJDragGrid targets" ON)
+option(YJDRAGGRID_WARNINGS_AS_ERRORS "Treat GCC/Clang warnings as errors" OFF)
+
+# 库的严格度靠编译器兜底：默认开启告警但不致命，CI 用
+# -DYJDRAGGRID_WARNINGS_AS_ERRORS=ON 收紧。用函数而不是全局变量，
+# 避免把告警选项泄漏给宿主工程的其他 target。
+function(yjdraggrid_apply_warnings target)
+    if(NOT YJDRAGGRID_ENABLE_WARNINGS)
+        return()
+    endif()
+
+    # 暂不覆盖 MSVC：/W4 会把 Qt 头文件的告警一并抛出来（CMake 3.16 没有
+    # 可移植的 /external: 写法），反而淹没库自身的告警。等最低 CMake 版本
+    # 提到 3.22 后再用 /external:anglebrackets 处理。
+    if(MSVC)
+        return()
+    endif()
+
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+    if(YJDRAGGRID_WARNINGS_AS_ERRORS)
+        target_compile_options(${target} PRIVATE -Werror)
+    endif()
+endfunction()
 
 # Prefer the new option when both switches exist so stale demo cache cannot reopen examples.
 set(YJDRAGGRID_ENABLE_EXAMPLES ${YJDRAGGRID_BUILD_EXAMPLES})
@@ -90,6 +113,7 @@ target_compile_definitions(YJDragGrid PRIVATE YJDRAGGRID_LIBRARY)
 if(NOT YJDRAGGRID_BUILD_SHARED)
     target_compile_definitions(YJDragGrid PUBLIC YJDRAGGRID_STATIC)
 endif()
+yjdraggrid_apply_warnings(YJDragGrid)
 
 set_target_properties(YJDragGrid PROPERTIES
     OUTPUT_NAME YJDragGrid
@@ -114,6 +138,7 @@ if(YJDRAGGRID_BUILD_TESTS)
         get_filename_component(test_name ${test_file} NAME_WE)
         add_executable(${test_name} ${test_file})
         target_link_libraries(${test_name} PRIVATE YJDragGrid::YJDragGrid Qt${QT_VERSION_MAJOR}::Test)
+        yjdraggrid_apply_warnings(${test_name})
         add_test(NAME ${test_name} COMMAND ${test_name})
     endforeach()
 endif()

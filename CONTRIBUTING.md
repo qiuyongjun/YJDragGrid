@@ -21,9 +21,10 @@
 3. 如涉及行为变化，请同步更新测试和文档。
 4. 确认项目能在本地构建。
 5. 使用 `ctest --test-dir build --output-on-failure` 运行测试。
-6. 新增行为请在 `tests/Test<Component>.cpp` 中补充单元测试。
-7. 提交信息应清楚说明变更内容。
-8. 创建 Pull Request，并按模板填写必要信息。
+6. 建议以 `-DYJDRAGGRID_WARNINGS_AS_ERRORS=ON` 再构建一次：GCC/Clang 下默认开启 `-Wall -Wextra -Wpedantic`，提交前应保证零告警。
+7. 新增行为请在 `tests/Test<Component>.cpp` 中补充单元测试。
+8. 提交信息应清楚说明变更内容。
+9. 创建 Pull Request，并按模板填写必要信息。
 
 ## 代码风格
 

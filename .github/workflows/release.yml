@@ -83,6 +83,19 @@ jobs:
       - name: Build installed consumer
         run: cmake --build build/consumer --config Release
 
+      # 与 CI 一致：consumer 的返回码承载断言，发布前必须实际运行过安装产物。
+      - name: Run installed consumer (Unix)
+        if: runner.os != 'Windows'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ./build/consumer/YJDragGridConsumer
+
+      - name: Run installed consumer (Windows)
+        if: runner.os == 'Windows'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ./build/consumer/Release/YJDragGridConsumer.exe
+
       - name: Package (Unix)
         if: runner.os != 'Windows'
         run: |

@@ -89,6 +89,14 @@ jobs:
         if: runner.os == 'Windows'
         run: cmake --build build/consumer --config Release
 
+      # 与 Unix 一致：consumer 的返回码承载断言，只构建等于没验证安装产物。
+      # 多配置生成器的输出在 Release/ 子目录下。
+      - name: Run installed consumer (Windows)
+        if: runner.os == 'Windows'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ./build/consumer/Release/YJDragGridConsumer.exe
+
       - name: Test (Unix)
         if: runner.os != 'Windows'
         env:
@@ -119,4 +127,29 @@ jobs:
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DYJDRAGGRID_BUILD_EXAMPLES=ON -DYJDRAGGRID_BUILD_TESTS=OFF
 
       - name: Build examples
+        run: cmake --build build --config Release
+
+  # 告警收紧到 -Werror 单独成 job：先用 continue-on-error 观察一段时间，
+  # 确认库与测试在 -Wall -Wextra -Wpedantic 下干净后再转为阻塞项，
+  # 避免新开关在一次提交里同时引入告警和红灯。
+  warnings:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.0'
+          cache: true
+
+      - name: Configure with -Werror
+        run: >
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          -DYJDRAGGRID_WARNINGS_AS_ERRORS=ON
+          -DYJDRAGGRID_BUILD_EXAMPLES=ON
+
+      - name: Build with -Werror
         run: cmake --build build --config Release

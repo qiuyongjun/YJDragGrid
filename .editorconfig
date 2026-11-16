@@ -1,0 +1,23 @@
+root = true
+
+# 统一编辑器默认行为，减少与本仓风格无关的 diff。
+# 代码风格本身尚未用 .clang-format 固化：配置文件需要在装有 clang-format
+# 的环境用 `clang-format --dry-run --Werror` 反推校验后再提交，避免一次
+# 格式化重排全部源码。
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{md,markdown}]
+# Markdown 用行尾双空格表示换行，不能裁剪。
+trim_trailing_whitespace = false
+
+[*.{yml,yaml,json}]
+indent_size = 2
+
+[*.{cmake,txt}]
+indent_size = 4
