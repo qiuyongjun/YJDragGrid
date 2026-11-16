@@ -41,6 +41,8 @@ private slots:
     void placeholderIndex_shiftsWhenItemBeforeSlotInserted();
     void minimumCellSize_reflectsRuntimeWidgetMinimumSize();
     void minimumSize_widthCoversOccupiedColumns();
+    void equalCellSize_disabledKeepsMinimumCellWidth();
+    void emptyLayout_prefersEmptyStateHeight();
 };
 
 void TestDragGridLayout::clearLayout(DragGridLayout *layout)
@@ -780,6 +782,48 @@ void TestDragGridLayout::minimumSize_widthCoversOccupiedColumns()
     QCOMPARE(w2->geometry(), QRect(100, 0, 100, 100));
 
     clearLayout(layout);
+}
+
+void TestDragGridLayout::equalCellSize_disabledKeepsMinimumCellWidth()
+{
+    // 特征测试：关闭等宽后单元格必须停在最小宽度，剩余空间留空。
+    // 该开关此前没有任何测试，不均等单元格路径完全靠人工验证。
+    QWidget container;
+    auto *layout = new DragGridLayout(&container);
+    layout->setColumnCount(4);
+    layout->setMinimumCellSize(QSize(100, 100));
+    layout->setSpacing(0);
+    layout->setContentsMargins(0, 0, 0, 0);
+    container.setLayout(layout);
+    container.setGeometry(0, 0, 800, 200);
+
+    addItems(layout, 2);
+    layout->activate();
+
+    // 默认等宽：4 列均分 800 宽，每格 200。
+    QCOMPARE(layout->itemAt(0)->widget()->geometry(), QRect(0, 0, 200, 100));
+    QCOMPARE(layout->itemAt(1)->widget()->geometry(), QRect(200, 0, 200, 100));
+
+    layout->setEqualCellSizeEnabled(false);
+    layout->activate();
+
+    QCOMPARE(layout->itemAt(0)->widget()->geometry(), QRect(0, 0, 100, 100));
+    QCOMPARE(layout->itemAt(1)->widget()->geometry(), QRect(100, 0, 100, 100));
+
+    clearLayout(layout);
+}
+
+void TestDragGridLayout::emptyLayout_prefersEmptyStateHeight()
+{
+    // 特征测试：空布局必须有非零建议高度，否则网格放进普通布局会被压成 0 高，
+    // 空状态提示（在 rect() 内缩 20px 绘制）得到无效矩形而永远不可见。
+    // 同时锁定"可压缩"语义：minimumSize() 不跟着抬高。
+    DragGridLayout layout;
+
+    QVERIFY(layout.sizeHint().height() > 0);
+    QVERIFY(layout.heightForWidth(400) > 0);
+    QVERIFY(layout.heightForWidth(400) >= layout.minimumSize().height());
+    QVERIFY(layout.sizeHint().height() > layout.minimumSize().height());
 }
 
 QTEST_MAIN(TestDragGridLayout)

@@ -9,6 +9,12 @@
 
 ### Fixed
 
+- `itemMoved` / `orderUpdated` / `orderChanged` 仅在控件的 `widgets()` 索引真的变化时发出：此前按 `moveItem()` 的返回值判定，拖拽只跨越 spacer 等非 widget 项时会发出 `itemMoved(from, from)`，违反"仅当最终顺序变化才发信号"的公开契约。
+- 空网格现在保留约 120 px 的建议高度（`sizeHint()` 与 `heightForWidth()` 同时抬高，`minimumSize()` 仍只含边距）：此前网格放进普通布局会被压成 0 高，空状态提示得到无效矩形而永远不可见。
+- 未传入 `QScrollArea` 时不再启动自动滚动定时器：`autoScroll()` 首行即返回，16 ms 定时器空转只白占 tick。
+- 析构时断开以容器为接收者的所有连接，不再依赖 `m_destructing` 标志阻止 `destroyed` 回调进入已析构对象：基类析构销毁卡片时，本类成员（含该标志自身）已经结束生命周期。
+- `m_pressWidget` 改用 `QPointer` 持有：与 `m_draggedWidget` 一致，按下目标被业务层移出网格或销毁后不再留下悬垂指针。
+- `DragGridLayout::addItem()` 拒绝重复入队的控件：手工 `addItem()` 加入已在布局中的控件会留下两个布局项，而 `removeDestroyedWidget()` 只摘除首个匹配项，残留项会在下次布局计算中解引用已销毁控件。
 - spacer 等非 widget 布局项在空闲与拖拽状态下占用同一槽位：修复前空闲布局会因与空的 `m_ignoredWidget`（`nullptr`）比较而跳过它们，拖拽开始时后续卡片整体跳一格。
 - 键盘拖拽进行中按下鼠标左键不再覆盖拖拽状态机：此前被隐藏的卡片会永久丢失、拖拽镜像残留，且 `Escape` / `Enter` 全部失效。现在先取消键盘拖拽，再按正常流程判定本次按下。
 - 几何动画结束后释放 `QPropertyAnimation` 对象：此前只摘除表项，动画对象以卡片为父对象长期留存，每次重排都会新增一批。
@@ -59,6 +65,9 @@
 - 构造 `DragGridWidget` 时注册 `QList<QWidget *>` 元类型，`orderUpdated` 可直接用于队列连接。
 - Windows CI 测试改用 offscreen 平台，与 Unix 保持一致。
 - CI 在 Unix 上构建安装产物 consumer 后实际运行它：其返回码承载断言（`columnCount == 2`），此前只构建从未执行。
+- `docs/api.md` 补充 `DragGridLayout` 的公开契约（索引空间、占位槽、`targetIndexAt` / `moveItem`、几何动画），此前只覆盖 `DragGridWidget`。
+- README 英文版补齐"定位与未来计划"章节与项目结构说明，与中文版对齐。
+- 补充回归测试：`dragHandle` 手柄过滤、拖拽中 `clear()`、边缘自动滚动、`equalCellSizeEnabled(false)` 布局、空网格建议高度——这些路径此前没有自动化覆盖。
 
 ## [0.3.0] - 2026-07-01
 

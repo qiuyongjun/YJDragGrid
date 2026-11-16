@@ -1,5 +1,6 @@
 #include <QTest>
 #include <QAbstractAnimation>
+#include <QCursor>
 #include <QFrame>
 #include <QGraphicsOpacityEffect>
 #include <QLabel>
@@ -73,6 +74,10 @@ private slots:
     void mousePressDuringKeyboardDrag_doesNotHideCard();
     void geometryAnimations_areReleasedAfterReorder();
     void spaceOnLateAddedCardButton_startsDrag();
+    void dragHandle_restrictsDragToHandleSubtree();
+    void clear_duringDrag_endsDragState();
+    void mouseDrag_edgeAutoScrollMovesViewport();
+    void emptyGrid_keepsHeightForEmptyState();
 };
 
 namespace {
@@ -1594,6 +1599,152 @@ void TestDragGridWidget::spaceOnLateAddedCardButton_startsDrag()
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     QVERIFY(!grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
     QVERIFY(card->isVisible());
+}
+
+void TestDragGridWidget::dragHandle_restrictsDragToHandleSubtree()
+{
+    // 回归测试：设置 dragHandle 后，只有手柄子树内的按下才能启动拖拽。
+    // 该行为此前只有 setter/getter 测试，真正的手柄过滤逻辑没有任何覆盖。
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    auto *handle = new QLabel(QStringLiteral("handle"), first);
+    handle->setObjectName(QStringLiteral("handle"));
+    handle->setGeometry(0, 0, 100, 24);
+    prepareGrid(&grid, first, second);
+    grid.setDragHandle(handle);
+    grid.setDragEnabled(true);
+
+    auto sendMouse = [&grid](QEvent::Type type, const QPoint &pos,
+                             Qt::MouseButton button, Qt::MouseButtons buttons) {
+        QMouseEvent event(type, pos, grid.mapToGlobal(pos), button, buttons, Qt::NoModifier);
+        QCoreApplication::sendEvent(&grid, &event);
+    };
+
+    // 手柄之外按下并越过阈值：不得启动拖拽。
+    const QPoint outsidePress = second->geometry().center();
+    sendMouse(QEvent::MouseButtonPress, outsidePress, Qt::LeftButton, Qt::LeftButton);
+    sendMouse(QEvent::MouseMove, outsidePress + QPoint(40, 0), Qt::NoButton, Qt::LeftButton);
+    QCoreApplication::processEvents();
+    QVERIFY(!grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
+    QVERIFY(second->isVisible());
+    sendMouse(QEvent::MouseButtonRelease, outsidePress + QPoint(40, 0),
+              Qt::LeftButton, Qt::NoButton);
+    QCoreApplication::processEvents();
+
+    // 手柄内按下：正常拾取卡片并生成拖拽镜像。
+    const QPoint handlePress = handle->mapTo(&grid, handle->rect().center());
+    sendMouse(QEvent::MouseButtonPress, handlePress, Qt::LeftButton, Qt::LeftButton);
+    sendMouse(QEvent::MouseMove, handlePress + QPoint(40, 0), Qt::NoButton, Qt::LeftButton);
+    QCoreApplication::processEvents();
+    QVERIFY(grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
+
+    QTest::keyClick(&grid, Qt::Key_Escape);
+    QCoreApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QVERIFY(!grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
+    QVERIFY(first->isVisible());
+}
+
+void TestDragGridWidget::clear_duringDrag_endsDragState()
+{
+    // 回归测试：拖拽中调用 clear() 必须先取消拖拽再清空，不能把临时占位顺序
+    // 当成业务顺序，也不能留下镜像、鼠标抓取或隐藏的卡片。
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    prepareGrid(&grid, first, second);
+    grid.setDragEnabled(true);
+
+    beginMouseDrag(&grid, first->geometry().center(), second->geometry().center());
+    QVERIFY(grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
+
+    grid.clear();
+    QCoreApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+    QVERIFY(grid.widgets().isEmpty());
+    QCOMPARE(grid.count(), 0);
+    QVERIFY(!grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
+    QVERIFY(QWidget::mouseGrabber() == nullptr);
+
+    auto *emptyLabel = grid.findChild<QLabel *>(QStringLiteral("GridEmptyState"));
+    QVERIFY(emptyLabel);
+    QVERIFY(!emptyLabel->isHidden());
+
+    // 清空后状态机必须回到空闲：禁用/启用与再次拾取都不能崩。
+    grid.setDragEnabled(false);
+    QCOMPARE(grid.dragEnabled(), false);
+}
+
+void TestDragGridWidget::mouseDrag_edgeAutoScrollMovesViewport()
+{
+    // 回归测试：鼠标停在视口底边内时，定时器驱动的边缘自动滚动必须推进滚动条。
+    // 这是唯一依赖真实光标位置的分支（autoScroll() 读 QCursor::pos()），
+    // 此前没有任何测试覆盖，只有"键盘拖拽不滚动"的反向断言。
+    QScrollArea scrollArea;
+    auto *grid = new DragGridWidget(&scrollArea);
+    scrollArea.setWidget(grid);
+    scrollArea.setWidgetResizable(true);
+    scrollArea.resize(300, 280);
+    scrollArea.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&scrollArea));
+
+    grid->setColumnCount(3);
+    grid->setMinimumCellSize(QSize(100, 100));
+    grid->setAnimationDuration(0);
+    grid->setDragEnabled(true);
+    // 布局最小高度（4 行 × 100）大于视口，保证出现垂直滚动范围。
+    for (int index = 0; index < 12; ++index) {
+        grid->addWidget(createItem(QStringLiteral("item%1").arg(index)));
+    }
+    grid->layout()->activate();
+    QCoreApplication::processEvents();
+
+    auto *vBar = scrollArea.verticalScrollBar();
+    QVERIFY(vBar->maximum() > 0);
+    vBar->setValue(0);
+
+    const QPoint pressPos = grid->widgets().first()->geometry().center();
+    beginMouseDrag(grid, pressPos, pressPos + QPoint(20, 0));
+    QVERIFY(grid->findChild<QLabel *>(QStringLiteral("GridDragGhost")));
+
+    // 光标落在视口底边以内 4px：处于默认 autoScrollMargin(40) 区域内，
+    // 且远离上/左边缘，只会产生向下的滚动。
+    QWidget *viewport = scrollArea.viewport();
+    QCursor::setPos(viewport->mapToGlobal(QPoint(viewport->width() / 2,
+                                                 viewport->height() - 4)));
+    const int valueBeforeWait = vBar->value();
+
+    QTest::qWait(120); // 自动滚动定时器间隔 16ms，足够跑若干拍
+    QCoreApplication::processEvents();
+    const int valueAfterWait = vBar->value();
+
+    // 先收尾再断言：避免失败时把鼠标抓取与定时器留给后续用例。
+    grid->setDragEnabled(false);
+    QCursor::setPos(QPoint(0, 0));
+    QCoreApplication::processEvents();
+
+    QVERIFY(valueAfterWait > valueBeforeWait);
+}
+
+void TestDragGridWidget::emptyGrid_keepsHeightForEmptyState()
+{
+    // 回归测试：空网格在普通布局里必须拿到建议高度，否则空状态提示不可见。
+    QWidget window;
+    auto *layout = new QVBoxLayout(&window);
+    auto *grid = new DragGridWidget;
+    layout->addWidget(grid);
+    window.resize(400, 300);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QCoreApplication::processEvents();
+
+    auto *label = grid->findChild<QLabel *>(QStringLiteral("GridEmptyState"));
+    QVERIFY(label);
+    QVERIFY(grid->height() > 0);
+    QVERIFY(label->geometry().isValid());
+    QVERIFY(label->height() > 0);
 }
 
 QTEST_MAIN(TestDragGridWidget)

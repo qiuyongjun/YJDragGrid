@@ -11,6 +11,16 @@
 
 namespace YJDragGrid {
 
+namespace {
+
+// 空网格的建议高度。布局为空时没有单元格可依据，sizeHint()/heightForWidth()
+// 若返回 0，网格放进普通布局会被压成 0 高，空状态提示（在 rect() 内缩 20px）
+// 得到无效矩形而永远不可见；放在 QScrollArea 里则被视口撑开，看不出问题。
+// 只抬高"建议尺寸"，minimumSize() 仍返回 0，容器依旧可以被压缩。
+constexpr int kEmptyStateHintHeight = 120;
+
+} // namespace
+
 DragGridLayout::DragGridLayout(QWidget *parent)
     : QLayout(parent)
 {
@@ -47,13 +57,20 @@ void DragGridLayout::addItem(QLayoutItem *item)
     // 销毁后布局项残留、count() 虚高、m_ignoredWidget 比对失效。
     // spacer 等非控件项不在此列，仍按裸布局项对待。
     if (QWidget *widget = item->widget()) {
-        if (indexOf(widget) == -1) {
-            widget->installEventFilter(this);
-            // 外部直接销毁受管控件时自动摘除布局项，避免布局持有悬垂指针。
-            connect(widget, &QObject::destroyed, this, [this](QObject *obj) {
-                removeDestroyedWidget(qobject_cast<QWidget *>(obj));
-            });
+        if (indexOf(widget) != -1) {
+            // 同一控件重复入队会留下两个指向它的布局项：count()/widgets() 出现
+            // 重复项，而 removeDestroyedWidget() 只摘除首个匹配项，残留项会在
+            // 下一次 setGeometry() 中解引用已销毁控件。QLayout::addWidget 路径
+            // 已由 addChildWidget() 去重，手工 addItem() 则没有。
+            delete item;
+            return;
         }
+
+        widget->installEventFilter(this);
+        // 外部直接销毁受管控件时自动摘除布局项，避免布局持有悬垂指针。
+        connect(widget, &QObject::destroyed, this, [this](QObject *obj) {
+            removeDestroyedWidget(qobject_cast<QWidget *>(obj));
+        });
     }
 
     m_items.append(Item{item, {}});
@@ -203,6 +220,12 @@ void DragGridLayout::setGeometry(const QRect &rect)
 
 QSize DragGridLayout::sizeHint() const
 {
+    if (m_items.isEmpty()) {
+        const QMargins margins = contentsMargins();
+        return QSize(margins.left() + margins.right(),
+                     margins.top() + margins.bottom() + kEmptyStateHintHeight);
+    }
+
     return minimumSize();
 }
 
@@ -232,12 +255,13 @@ bool DragGridLayout::hasHeightForWidth() const
 
 int DragGridLayout::heightForWidth(int width) const
 {
+    const QMargins margins = contentsMargins();
     if (m_items.isEmpty()) {
-        const QMargins margins = contentsMargins();
-        return margins.top() + margins.bottom();
+        // 与 sizeHint() 口径一致：布局含 heightForWidth 时父布局优先采用这里的
+        // 返回值，仅改 sizeHint() 不足以让空状态在 QVBoxLayout 中拿到高度。
+        return margins.top() + margins.bottom() + kEmptyStateHintHeight;
     }
 
-    const QMargins margins = contentsMargins();
     const QRect contentRect(0, 0, qMax(0, width - margins.left() - margins.right()), 0);
     const QSize cellSize = effectiveCellSize(contentRect);
     const int rows = rowCount();

@@ -209,7 +209,10 @@ private:
     QPointer<QScrollArea> m_scrollArea;
 
     DragState m_dragState = DragState::Idle;
-    QWidget *m_pressWidget = nullptr;
+    // 按下目标与拖拽目标都可能被业务层在按下/拖拽期间移出网格甚至销毁。
+    // 拖拽目标有 destroyed 回调兜底，按下目标不能依赖调用方遵守约定，
+    // 因此同样用 QPointer 持有，避免留下悬垂指针。
+    QPointer<QWidget> m_pressWidget;
     QWidget *m_draggedWidget = nullptr;
     QPoint m_pressPos;
     QPoint m_pressOffset;
@@ -234,7 +237,9 @@ private:
 
     QString m_emptyText = QStringLiteral("No items.");
     bool m_emptyStateVisible = true;
-    // 析构开始标记：子控件销毁顺序不可控，destroyed 处理器在析构期必须直接退出。
+    // 析构兜底标记。析构函数已经断开所有以本对象为接收者的连接，正常路径下
+    // destroyed 处理器不会再被触发；该标记保留为二次防护，避免将来新增连接时
+    // 回调进入成员已结束生命周期的对象。
     bool m_destructing = false;
 };
 

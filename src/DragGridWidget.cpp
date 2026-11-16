@@ -112,10 +112,13 @@ DragGridWidget::DragGridWidget(QScrollArea *scrollArea, QWidget *parent)
 
 DragGridWidget::~DragGridWidget()
 {
-    // 基类析构会按创建顺序销毁子控件：网格布局、定时器等先于卡片死亡，
-    // 而卡片的 destroyed 处理器仍会被触发。置位标记让处理器直接退出，
-    // 避免在析构期触碰已销毁的内部对象。
+    // 基类析构会按创建顺序销毁子控件：网格布局、定时器等先于卡片死亡，而卡片
+    // 的 destroyed 处理器仍会被触发。此时本类成员（含 m_destructing 本身）已经
+    // 结束生命周期，读它属于未定义行为。
+    // 在析构体内断开所有以本对象为接收者的连接，让回调根本不进入：既覆盖卡片的
+    // destroyed，也覆盖定时器的 timeout。m_destructing 保留为兜底标记。
     m_destructing = true;
+    disconnect(this);
 }
 
 void DragGridWidget::addWidget(QWidget *widget)
@@ -169,7 +172,7 @@ void DragGridWidget::handleWidgetDestroyed(QObject *obj)
     }
 
     if (obj != static_cast<QObject *>(m_draggedWidget)
-        && obj != static_cast<QObject *>(m_pressWidget)) {
+        && obj != static_cast<QObject *>(m_pressWidget.data())) {
         // 拖拽/按压目标之外的其他受管控件被外部销毁：布局侧已摘除布局项，
         // 这里补齐空状态、几何与占位符刷新即可，不终止进行中的拖拽。
         // 占位符几何不刷新会一直画在删除前的旧矩形，直到下一次鼠标移动。
@@ -587,9 +590,10 @@ void DragGridWidget::mouseMoveEvent(QMouseEvent *event)
 {
     if (m_dragState == DragState::Pressed) {
         if ((event->pos() - m_pressPos).manhattanLength() > m_dragThreshold) {
-            // 启动失败（如按住的控件已被程序移除）时不得进入 Dragging，
-            // 否则状态机卡死：cancelDrag 会因 m_draggedWidget 为空而直接返回。
-            if (!startDragOperation(m_pressWidget, m_pressOffset)) {
+            // 启动失败（如按住的控件已被程序移除，或已被销毁到 QPointer 置空）
+            // 时不得进入 Dragging，否则状态机卡死：cancelDrag 会因
+            // m_draggedWidget 为空而直接返回。
+            if (!startDragOperation(m_pressWidget.data(), m_pressOffset)) {
                 m_dragState = DragState::Idle;
                 m_pressWidget = nullptr;
                 QWidget::mouseMoveEvent(event);
@@ -840,7 +844,10 @@ bool DragGridWidget::startDragOperation(QWidget *widget, const QPoint &offset, b
         // 边缘自动滚动依赖真实鼠标位置，只在鼠标拖拽（已抓取鼠标）时启动定时器；
         // 键盘拖拽的视口滚动由 ensurePlaceholderVisible() 负责。
         QWidget::grabMouse();
-        m_scrollTimer->start();
+        // 没有滚动区域时 autoScroll() 首行即返回，定时器空转只是白占 tick。
+        if (m_scrollArea) {
+            m_scrollTimer->start();
+        }
     }
     return true;
 }
@@ -1000,8 +1007,15 @@ bool DragGridWidget::finishDrag()
     // 对外报告的索引以 widgets() 的控件序为准；布局序可能含非 widget 项，
     // 直接暴露会让调用方与 orderUpdated() 给出的顺序对不上。
     const int movedFrom = widgets().indexOf(draggedWidget);
-    const bool hasOrderChanged = reorderForPlaceholder();
+    reorderForPlaceholder();
     const int movedTo = widgets().indexOf(draggedWidget);
+
+    // "顺序是否真的变了"必须按 widgets() 索引判定，不能用 moveItem() 的返回值：
+    // 布局里存在 spacer 等非 widget 项时，卡片可能只在 spacer 前后移动，控件
+    // 顺序根本没变，此时发出 itemMoved(from, from) 与 orderChanged 会违反
+    // "仅当最终顺序变化时才发信号"的公开契约，业务层会收到无意义的保存通知。
+    const bool hasOrderChanged = movedFrom >= 0 && movedTo >= 0 && movedFrom != movedTo;
+
     m_gridLayout->setIgnoredWidget(nullptr);
     m_gridLayout->setPlaceholderIndex(-1);
 

@@ -117,6 +117,8 @@ grid->addWidget(new MyCardWidget());
 - `QString emptyText() / void setEmptyText(const QString &)` — 设置空状态提示文本。
 - `bool emptyStateVisible() / void setEmptyStateVisible(bool)` — 显示或隐藏空状态提示。
 
+> 空网格会保留约 120 px 的建议高度（`minimumSize()` 仍只含边距），因此把网格放进普通布局也能看到空状态提示，不必专门套一层滚动区域。
+
 ### 键盘重排
 
 当子控件获得焦点且已启用拖拽时：
@@ -172,7 +174,8 @@ YJDragGrid 的定位不是替代 `QGridLayout`，而是补足 Qt Widgets 在“�
 ├── include/YJDragGrid/     # 公共头文件
 ├── src/                    # 库实现
 ├── examples/basic/         # 演示程序
-├── tests/                  # 单元测试
+├── tests/                  # 单元测试（含安装产物 consumer）
+├── docs/                   # API 契约、发布清单与预览图
 ├── cmake/                  # CMake package 配置模板
 ├── CMakeLists.txt          # 构建配置
 └── .github/workflows/      # CI 配置

@@ -115,6 +115,8 @@ See [docs/api.md](docs/api.md) for the public behavior contract.
 - `QString emptyText() / void setEmptyText(const QString &)` — Text shown when the grid has no items.
 - `bool emptyStateVisible() / void setEmptyStateVisible(bool)` — Show or hide the empty-state text.
 
+> An empty grid reserves a preferred height of roughly 120 px (`minimumSize()` still reports the margins only), so the empty-state text stays visible inside a plain layout without wrapping the grid in a scroll area.
+
 ### Keyboard Reordering
 
 When a child widget has focus and `setDragEnabled(true)` is active:
@@ -146,6 +148,23 @@ The empty-state label uses object name `GridEmptyState`; the drag ghost uses `Gr
 
 By default the whole card is draggable. To restrict dragging to a specific sub-widget (e.g. a title bar), use `setDragHandle(widget)`. The handle widget must be a descendant of the cards added to `DragGridWidget`; ownership remains with the card. Do not put mouse-accepting controls (such as buttons) inside the handle subtree: they consume the press before the grid sees it, so dragging never starts. Use a passive widget such as `QLabel` for a read-only handle.
 
+## Scope and Roadmap
+
+YJDragGrid is not a `QGridLayout` replacement. It fills the gap Qt Widgets leaves for dynamic card grids: dashboards, configuration panels, plugin panels and asset managers that add, remove and reorder a small to medium number of `QWidget` cards.
+
+### Planned for v0.4.0
+
+- Drag state signals: `dragStarted`, `dragPlaceholderChanged`, `dragCanceled` and `dragFinished`, so business code can persist state, update buttons and show hints.
+- Per-card drag handles: resolve a handle per card instead of one global widget, preferably through `setDragHandleProvider(...)`.
+- Query and reorder API: `widgetAt(index)`, `indexOf(widget)` and `moveWidget(from, to)`, so callers no longer have to work with the `widgets()` result directly.
+- Boundary tests and documentation: dragging while deleting, disabling, clearing or inserting widgets, plus the signals and lifetime rules of manual reordering.
+
+### Explicitly out of scope
+
+- Responsive column counts: the current use cases are fixed-rule grids of equally sized cards.
+- Masonry layouts, row/column spanning cards and QML support: these significantly widen the scope of the QWidget version.
+- Virtualization for large item counts: `DragGridWidget` targets a small to medium number of QWidget cards; large data sets are a separate `YJDragGridView` question.
+
 ## Project Layout
 
 ```
@@ -153,7 +172,8 @@ By default the whole card is draggable. To restrict dragging to a specific sub-w
 ├── include/YJDragGrid/     # Public headers
 ├── src/                    # Library implementation
 ├── examples/basic/         # Demo application
-├── tests/                  # Unit tests
+├── tests/                  # Unit tests (including the installed-package consumer)
+├── docs/                   # API contract, release checklist and preview image
 ├── cmake/                  # CMake package config template
 ├── CMakeLists.txt          # Build configuration
 └── .github/workflows/      # CI configuration

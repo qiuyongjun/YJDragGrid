@@ -1,6 +1,6 @@
 # YJDragGrid API Contract
 
-This document describes the public behavior of `YJDragGrid::DragGridWidget`.
+This document describes the public behavior of `YJDragGrid::DragGridWidget` and `YJDragGrid::DragGridLayout`.
 
 ## Ownership
 
@@ -54,9 +54,11 @@ This document describes the public behavior of `YJDragGrid::DragGridWidget`.
 - `columnCount` is clamped to at least `1`.
 - `minimumCellSize` is clamped to at least `1x1`.
 - Non-widget layout items (for example spacers added through `layout()->addItem()`) occupy a grid slot just like widgets and take part in drop-target calculation. They have no widget geometry and are not returned by `widgets()`; `count()` still includes them.
-- `equalCellSizeEnabled` expands cells to fill available row width.
+- A widget that is already managed by the layout is never added twice: `addItem()` refuses the duplicate item, and the `QLayout::addWidget()` path is de-duplicated by Qt's `addChildWidget()`.
+- `equalCellSizeEnabled` expands cells to fill available row width. With it disabled, cells stay at the minimum cell width and the remaining width is left empty; cells are never shrunk below the minimum.
 - `fillIncompleteRowEnabled` lets incomplete rows distribute their remaining items across the row.
 - `compactWhenSparseEnabled` is a compatibility alias for `fillIncompleteRowEnabled`.
+- An empty grid keeps the empty state visible: `sizeHint()` and `heightForWidth()` report a preferred height of `120` px plus the contents margins, so the label is not squeezed into an invalid rectangle inside a plain layout. `minimumSize()` still reports the margins only, so the container can be compressed when the parent layout needs the space.
 
 ## Empty State
 
@@ -91,3 +93,16 @@ This document describes the public behavior of `YJDragGrid::DragGridWidget`.
 - `compactWhenSparseEnabled`
 - `emptyText`
 - `emptyStateVisible`
+
+## `DragGridLayout`
+
+`DragGridLayout` is exported and installed next to the widget, for callers that need the grid geometry without the drag machinery. The contract below is the part that survives a reimplementation of the drag state machine.
+
+- Index spaces are distinct. `count()`, `itemAt()` and `takeAt()` address every layout item, including non-widget items such as spacers; `widgets()` and `indexOf()` address widget items only. `DragGridWidget` exposes the widget index space, so callers never have to translate between the two.
+- Non-widget items occupy a slot but receive no geometry: they affect cell positions and drop-target calculation, nothing else.
+- `cellRectForIndex(index, contentsRect)` returns the cell rectangle for a visual index. While no drag is active this is the `widgets()` index space; during a drag the reserved placeholder slot is included in the count.
+- `ignoredWidget` / `placeholderIndex` describe the drag-time slot reservation and are only meaningful together: `setGeometry()` skips the ignored widget, and `placeholderIndex` names the visual slot that reservation leaves behind. A placeholder index without an ignored widget reserves nothing.
+- `targetIndexAt(pos)` maps a container-local position to the insertion index accepted by `moveItem()`, including the compensation for a reserved placeholder slot. It returns `-1` when the layout has no geometry to hit-test against.
+- `moveItem(from, to)` reorders layout items and reports whether the item actually moved. It does not renumber an active `placeholderIndex`, so finish a drag by calling `moveItem()` and then resetting `ignoredWidget` and `placeholderIndex`.
+- Signals are driven by the widget index space: `itemMoved()` is only emitted when the moved widget's `widgets()` index actually changed, so a move that only crosses a non-widget item is silent.
+- Geometry transitions are per widget and are disabled by `setAnimationDuration(0)`; a widget's first layout and hidden widgets are positioned directly instead of animated.
