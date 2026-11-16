@@ -103,6 +103,9 @@ See [docs/api.md](docs/api.md) for the public behavior contract.
 - `void orderChanged()` — Signal emitted when the user reorders items by dragging.
 - `void itemMoved(int from, int to)` — Signal emitted with the moved item's original and final index.
 - `void orderUpdated(const QList<QWidget *> &widgets)` — Signal emitted with the complete order after a user reorder.
+- `void dragStarted(QWidget *)` / `void dragPlaceholderChanged(int)` / `void dragCanceled()` / `void dragFinished(QWidget *, int from, int to)` — Drag lifecycle signals; see [docs/api.md](docs/api.md) for ordering and semantics.
+- `QWidget *widgetAt(int index)` / `int indexOf(const QWidget *)` — Look up a widget and its index in `widgets()` order.
+- `bool moveWidget(int from, int to)` — Reorder a widget to its final position; out-of-range indices or a no-op move return `false`. An active drag is canceled first, and reorder signals are emitted on success.
 - `int dragThreshold() / void setDragThreshold(int)` — Pixel distance before a press becomes a drag.
 - `qreal ghostScale() / void setGhostScale(qreal)` — Scale factor of the drag ghost (default 1.05, clamped to 1.0–3.0).
 - `int animationDuration() / void setAnimationDuration(int)` — Layout transition duration in milliseconds (default 200).
@@ -148,16 +151,26 @@ The empty-state label uses object name `GridEmptyState`; the drag ghost uses `Gr
 
 By default the whole card is draggable. To restrict dragging to a specific sub-widget (e.g. a title bar), use `setDragHandle(widget)`. The handle widget must be a descendant of the cards added to `DragGridWidget`; ownership remains with the card. Do not put mouse-accepting controls (such as buttons) inside the handle subtree: they consume the press before the grid sees it, so dragging never starts. Use a passive widget such as `QLabel` for a read-only handle.
 
+When each card has its own title bar, resolve the handle per card with `setDragHandleProvider(...)` instead of sharing one global handle:
+
+```cpp
+grid->setDragHandleProvider([](QWidget *card) -> QWidget * {
+    return card->findChild<QWidget *>(QStringLiteral("cardHeader"));
+});
+```
+
+The provider runs on every press; returning `nullptr` makes that whole card draggable. Setting a provider disables `setDragHandle()`.
+
 ## Scope and Roadmap
 
 YJDragGrid is not a `QGridLayout` replacement. It fills the gap Qt Widgets leaves for dynamic card grids: dashboards, configuration panels, plugin panels and asset managers that add, remove and reorder a small to medium number of `QWidget` cards.
 
-### Planned for v0.4.0
+### Shipped in v0.4.0
 
-- Drag state signals: `dragStarted`, `dragPlaceholderChanged`, `dragCanceled` and `dragFinished`, so business code can persist state, update buttons and show hints.
-- Per-card drag handles: resolve a handle per card instead of one global widget, preferably through `setDragHandleProvider(...)`.
+- Drag lifecycle signals: `dragStarted`, `dragPlaceholderChanged`, `dragCanceled` and `dragFinished`, so business code can persist state, update buttons and show hints.
+- Per-card drag handles: `setDragHandleProvider(...)` resolves a handle per card instead of one global widget.
 - Query and reorder API: `widgetAt(index)`, `indexOf(widget)` and `moveWidget(from, to)`, so callers no longer have to work with the `widgets()` result directly.
-- Boundary tests and documentation: dragging while deleting, disabling, clearing or inserting widgets, plus the signals and lifetime rules of manual reordering.
+- Boundary tests and documentation: dragging while deleting, disabling, clearing or inserting widgets, plus the signals and lifetime rules of programmatic reordering.
 
 ### Explicitly out of scope
 

@@ -7,6 +7,14 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-16
+
+### Added
+
+- 拖拽生命周期信号：`dragStarted(QWidget *)`、`dragPlaceholderChanged(int)`、`dragCanceled()`、`dragFinished(QWidget *, int from, int to)`。`dragFinished` 与 `dragCanceled` 互斥，顺序信号先于 `dragFinished` 发出，落点未变时 `dragFinished` 仍发（`from == to`）。
+- `setDragHandleProvider()`：按卡片解析自己的拖拽区域，返回 `nullptr` 的卡片整张可拖拽；设置解析器后全局 `setDragHandle()` 不再生效。解析在每次按下时进行，进行中的拖拽不受切换影响。
+- 查询与重排 API：`widgetAt(index)`、`indexOf(widget)`、`moveWidget(from, to)`。`moveWidget()` 的两个索引都必须是现存位置（越界返回 `false`，不做静默收敛），被拒绝的调用不改动任何状态；成功移动前会先取消进行中的拖拽，随后发出 `itemMoved` / `orderUpdated` / `orderChanged`。
+
 ### Fixed
 
 - `itemMoved` / `orderUpdated` / `orderChanged` 仅在控件的 `widgets()` 索引真的变化时发出：此前按 `moveItem()` 的返回值判定，拖拽只跨越 spacer 等非 widget 项时会发出 `itemMoved(from, from)`，违反"仅当最终顺序变化才发信号"的公开契约。
@@ -68,6 +76,8 @@
 - `docs/api.md` 补充 `DragGridLayout` 的公开契约（索引空间、占位槽、`targetIndexAt` / `moveItem`、几何动画），此前只覆盖 `DragGridWidget`。
 - README 英文版补齐"定位与未来计划"章节与项目结构说明，与中文版对齐。
 - 补充回归测试：`dragHandle` 手柄过滤、拖拽中 `clear()`、边缘自动滚动、`equalCellSizeEnabled(false)` 布局、空网格建议高度——这些路径此前没有自动化覆盖。
+- 版本号提升到 `0.4.0`：`insertWidget()` 索引语义调整与新增信号属于公共 API 变化，按语义化版本发布次版本号。
+- 安装产物 consumer 增加对新信号、手柄解析器与查询/重排接口的断言，CI 在 Unix 与 Windows 上都会实际运行它。
 
 ## [0.3.0] - 2026-07-01
 

@@ -24,6 +24,8 @@
 #include <QTimer>
 #include <QtGlobal>
 
+#include <utility>
+
 namespace YJDragGrid {
 
 namespace {
@@ -309,6 +311,74 @@ QList<QWidget *> DragGridWidget::widgets() const
     return m_gridLayout->widgets();
 }
 
+QWidget *DragGridWidget::widgetAt(int index) const
+{
+    // 直接用布局的控件序取值：widgets() 会跳过 spacer 等非 widget 项，
+    // 因此这里不需要再换算布局索引。
+    return widgets().value(index, nullptr);
+}
+
+int DragGridWidget::indexOf(const QWidget *widget) const
+{
+    if (!widget) {
+        return -1;
+    }
+
+    // QList<QWidget *>::indexOf() 要求非 const 指针，这里显式比较避免强转。
+    const QList<QWidget *> current = widgets();
+    for (int index = 0; index < current.size(); ++index) {
+        if (current.at(index) == widget) {
+            return index;
+        }
+    }
+    return -1;
+}
+
+bool DragGridWidget::moveWidget(int from, int to)
+{
+    const QList<QWidget *> current = widgets();
+    // 与 insertWidget() 不同，这里两个参数都必须是现存索引：静默收敛会退化成
+    // "移动到末尾"，调用方的越界 bug 会被掩盖。
+    if (from < 0 || from >= current.size() || to < 0 || to >= current.size()) {
+        return false;
+    }
+
+    const int targetIndex = to;
+    if (from == targetIndex) {
+        return false;
+    }
+
+    QWidget *widget = current.at(from);
+    QWidget *anchor = current.at(targetIndex);
+    // moveItem() 的目标索引是"移动后的最终位置"，与目标控件当前所在槽位等价。
+    const int layoutFrom = m_gridLayout->indexOf(widget);
+    const int layoutTo = m_gridLayout->indexOf(anchor);
+    if (layoutFrom < 0 || layoutTo < 0) {
+        return false;
+    }
+
+    // 与拖拽落位同等对待：占位槽会跟着布局项移动，残留的占位索引会指向错误槽位。
+    if (m_dragState == DragState::Dragging) {
+        cancelDrag();
+    }
+    m_dragState = DragState::Idle;
+    m_pressWidget = nullptr;
+
+    if (!m_gridLayout->moveItem(layoutFrom, layoutTo)) {
+        return false;
+    }
+
+    m_gridLayout->invalidate();
+    m_gridLayout->activate();
+    updateGeometry();
+
+    // 程序化重排与用户重排发同一组信号，业务层的持久化逻辑无需分支。
+    emit itemMoved(from, targetIndex);
+    emit orderUpdated(widgets());
+    emit orderChanged();
+    return true;
+}
+
 void DragGridWidget::setColumnCount(int columnCount)
 {
     m_gridLayout->setColumnCount(columnCount);
@@ -373,6 +443,17 @@ QWidget *DragGridWidget::dragHandle() const
 void DragGridWidget::setDragHandle(QWidget *handle)
 {
     m_dragHandle = handle;
+}
+
+void DragGridWidget::setDragHandleProvider(DragHandleProvider provider)
+{
+    // 只在按下时解析，因此切换解析器不影响进行中的拖拽。
+    m_dragHandleProvider = std::move(provider);
+}
+
+DragGridWidget::DragHandleProvider DragGridWidget::dragHandleProvider() const
+{
+    return m_dragHandleProvider;
 }
 
 int DragGridWidget::scrollTimerInterval() const
@@ -559,12 +640,6 @@ void DragGridWidget::mousePressEvent(QMouseEvent *event)
         return;
     }
 
-    // 若设置了 drag handle，仅允许在手柄区域按下时启动拖拽。
-    if (m_dragHandle && !isUnderDragHandle(hitWidget)) {
-        QWidget::mousePressEvent(event);
-        return;
-    }
-
     // 命中的通常是卡片内部子控件，需要映射回布局管理的卡片。
     QWidget *targetWidget = nullptr;
     for (QWidget *w : widgets()) {
@@ -577,6 +652,15 @@ void DragGridWidget::mousePressEvent(QMouseEvent *event)
     if (!targetWidget) {
         QWidget::mousePressEvent(event);
         return;
+    }
+
+    // 手柄按卡片解析（解析器优先，其次全局手柄）：只有手柄子树内的按下才启动拖拽。
+    // 解析需要先确定卡片，因此这一步必须在 targetWidget 之后。
+    if (QWidget *handle = dragHandleForCard(targetWidget)) {
+        if (!isUnderDragHandle(hitWidget, handle)) {
+            QWidget::mousePressEvent(event);
+            return;
+        }
     }
 
     m_dragState = DragState::Pressed;
@@ -599,7 +683,7 @@ void DragGridWidget::mouseMoveEvent(QMouseEvent *event)
                 QWidget::mouseMoveEvent(event);
                 return;
             }
-            m_dragState = DragState::Dragging;
+            enterDraggingState(m_draggedWidget);
         } else {
             return;
         }
@@ -876,17 +960,48 @@ void DragGridWidget::startKeyboardDrag()
     if (!startDragOperation(targetWidget, QPoint(targetWidget->width() / 2, targetWidget->height() / 2), false)) {
         return;
     }
-    m_dragState = DragState::Dragging;
+    enterDraggingState(targetWidget);
 }
 
-bool DragGridWidget::isUnderDragHandle(QWidget *widget) const
+void DragGridWidget::enterDraggingState(QWidget *widget)
 {
-    if (!m_dragHandle || !widget) {
+    // 先置位状态再发信号：槽函数里调用 setDragEnabled(false)、moveWidget()
+    // 或再次拾取时，看到的是一个完整一致的拖拽状态。
+    m_dragState = DragState::Dragging;
+    emit dragStarted(widget);
+}
+
+void DragGridWidget::applyPlaceholderIndex(int index)
+{
+    if (m_gridLayout->placeholderIndex() == index) {
+        return;
+    }
+
+    m_gridLayout->setPlaceholderIndex(index);
+    // 只有进行中的拖拽才对外通知：开始/结束/取消都由各自的信号表达，
+    // 这里回读钳位后的值，保证参数与布局实际状态一致。
+    if (m_dragState == DragState::Dragging) {
+        emit dragPlaceholderChanged(m_gridLayout->placeholderIndex());
+    }
+}
+
+QWidget *DragGridWidget::dragHandleForCard(QWidget *card) const
+{
+    if (m_dragHandleProvider) {
+        // 解析器返回 nullptr 表示该卡片整张可拖拽。此时不回落到全局手柄：
+        // 否则"这张卡片没有手柄"的语义会被历史 setDragHandle() 调用改写。
+        return card ? m_dragHandleProvider(card) : nullptr;
+    }
+    return m_dragHandle.data();
+}
+
+bool DragGridWidget::isUnderDragHandle(QWidget *widget, const QWidget *handle) const
+{
+    if (!handle || !widget) {
         return false;
     }
 
-    QWidget *handle = m_dragHandle.data();
-    for (QWidget *w = widget; w; w = w->parentWidget()) {
+    for (const QWidget *w = widget; w; w = w->parentWidget()) {
         if (w == handle) {
             return true;
         }
@@ -929,7 +1044,7 @@ void DragGridWidget::movePlaceholderByKey(int key)
 
     next = qBound(0, next, itemCount - 1);
     if (next != current) {
-        m_gridLayout->setPlaceholderIndex(next);
+        applyPlaceholderIndex(next);
         m_gridLayout->activate();
         updatePlaceholder();
         ensurePlaceholderVisible();
@@ -984,6 +1099,9 @@ void DragGridWidget::cancelDrag()
     // show() 可能同步激活布局并清掉 dirty，这里再推一次，保证占位槽被回收。
     m_gridLayout->invalidate();
     m_gridLayout->activate();
+
+    // 在状态与几何都回到空闲之后再通知，槽函数里读到的顺序、可见性都已确定。
+    emit dragCanceled();
 }
 
 bool DragGridWidget::reorderForPlaceholder()
@@ -1043,6 +1161,10 @@ bool DragGridWidget::finishDrag()
         emit orderUpdated(widgets());
         emit orderChanged();
     }
+
+    // dragFinished 一律发出（含落点未变的情形），且排在顺序信号之后：
+    // 业务层先在 itemMoved/orderUpdated 里存新顺序，再在本信号里收尾 UI。
+    emit dragFinished(draggedWidget, movedFrom, movedTo);
     return true;
 }
 
@@ -1149,7 +1271,7 @@ void DragGridWidget::updateDragFeedback(const QPoint &cursorPos)
 
     const int placeholderIndex = m_gridLayout->targetIndexAt(cursorPos);
     if (placeholderIndex >= 0 && placeholderIndex != m_gridLayout->placeholderIndex()) {
-        m_gridLayout->setPlaceholderIndex(placeholderIndex);
+        applyPlaceholderIndex(placeholderIndex);
         m_gridLayout->activate();
         updatePlaceholder();
     }

@@ -105,6 +105,9 @@ grid->addWidget(new MyCardWidget());
 - `void orderChanged()` — 用户通过拖拽改变顺序时发出的信号。
 - `void itemMoved(int from, int to)` — 用户拖拽改变顺序后发出移动前后的索引（按 `widgets()` 顺序）。
 - `void orderUpdated(const QList<QWidget *> &widgets)` — 用户拖拽改变顺序后发出完整顺序。
+- `void dragStarted(QWidget *)` / `void dragPlaceholderChanged(int)` / `void dragCanceled()` / `void dragFinished(QWidget *, int from, int to)` — 拖拽生命周期信号，顺序与语义见 [docs/api.md](docs/api.md)。
+- `QWidget *widgetAt(int index)` / `int indexOf(const QWidget *)` — 按 `widgets()` 顺序查询控件与它的索引。
+- `bool moveWidget(int from, int to)` — 程序化重排到最终位置；索引越界或位置未变返回 `false`，拖动中调用会先取消当前拖拽，成功后发出重排信号。
 - `int dragThreshold() / void setDragThreshold(int)` — 触发拖拽的按压移动阈值（像素，默认 6）。
 - `qreal ghostScale() / void setGhostScale(qreal)` — 拖拽镜像缩放比例（默认 1.05，取值 1.0–3.0）。
 - `int animationDuration() / void setAnimationDuration(int)` — 布局过渡动画时长，单位毫秒（默认 200）。
@@ -150,16 +153,26 @@ grid->addWidget(new MyCardWidget());
 
 默认情况下整张卡片都可拖拽。如需限制仅在某个子控件（如标题栏）上启动拖拽，请使用 `setDragHandle(widget)`。手柄控件必须是已添加到 `DragGridWidget` 的卡片的子控件，所有权仍归卡片所有。手柄子树内不要放置会接受鼠标事件的控件（如按钮），否则按下事件会被控件吞掉，拖拽无法启动；只读提示可使用 `QLabel` 等不处理鼠标的控件。
 
+当每张卡片有各自的标题栏时，用 `setDragHandleProvider(...)` 按卡片解析手柄，而不是让所有卡片共用一个全局手柄：
+
+```cpp
+grid->setDragHandleProvider([](QWidget *card) -> QWidget * {
+    return card->findChild<QWidget *>(QStringLiteral("cardHeader"));
+});
+```
+
+解析器在每次按下时调用，返回 `nullptr` 表示该卡片整张可拖拽；设置解析器后 `setDragHandle()` 不再生效。
+
 ## 定位与未来计划
 
 YJDragGrid 的定位不是替代 `QGridLayout`，而是补足 Qt Widgets 在“动态卡片网格”场景中的能力：适合仪表盘、配置面板、插件面板、素材管理器等需要添加、删除、拖拽重排少量到中等数量 `QWidget` 卡片的界面。
 
-### v0.4.0 目标
+### v0.4.0（已完成）
 
-- 拖拽状态信号：补充 `dragStarted`、`dragPlaceholderChanged`、`dragCanceled`、`dragFinished`，便于业务层同步保存状态、更新按钮和展示提示。
-- 每卡片拖拽手柄：支持为每个卡片解析自己的拖拽区域，优先考虑 `setDragHandleProvider(...)`，避免所有卡片只能共用一个全局手柄。
-- 查询与重排 API：补充 `widgetAt(index)`、`indexOf(widget)`、`moveWidget(from, to)`，让业务代码不必直接操作 `widgets()` 返回值。
-- 边界测试与文档：覆盖拖拽中删除、禁用、清空、插入控件，以及手动重排后的信号和生命周期规则。
+- 拖拽生命周期信号：`dragStarted`、`dragPlaceholderChanged`、`dragCanceled`、`dragFinished`，业务层据此同步保存状态、更新按钮和展示提示。
+- 每卡片拖拽手柄：`setDragHandleProvider(...)` 按卡片解析自己的拖拽区域，不再受限于单一全局手柄。
+- 查询与重排 API：`widgetAt(index)`、`indexOf(widget)`、`moveWidget(from, to)`，业务代码不必直接操作 `widgets()` 返回值。
+- 边界测试与文档：覆盖拖拽中删除、禁用、清空、插入控件，以及程序化重排后的信号与生命周期规则。
 
 ### 暂不计划
 

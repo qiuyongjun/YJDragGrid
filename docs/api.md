@@ -21,9 +21,17 @@ This document describes the public behavior of `YJDragGrid::DragGridWidget` and 
 - `orderUpdated(const QList<QWidget *> &widgets)` reports the complete order after the move.
 - `orderChanged()` is the source-compatible legacy notification signal.
 
+## Query and Reorder
+
+- `widgetAt(index)` returns the widget at a `widgets()` index, or `nullptr` when the index is out of range.
+- `indexOf(widget)` returns the `widgets()` index of a widget, or `-1`. Non-widget layout items never affect this index.
+- `moveWidget(from, to)` moves a widget to its final position in `widgets()` order. Both indices must be existing positions: out-of-range values return `false` instead of being clamped, so a caller's index bug cannot silently degrade into "move to the end". A move that would not change the position returns `false` and changes nothing.
+- `moveWidget()` behaves like a user reorder as far as signals are concerned: a successful move cancels an active drag first (emitting the usual `dragCanceled()`), then emits `itemMoved`, `orderUpdated` and `orderChanged`. A rejected call changes nothing, including the drag state.
+
 ## Dragging
 
 - `dragHandle` restricts where a mouse drag can start: only the handle itself or its descendants can pick up a card. The handle must live inside a card that is already added to the grid; a handle outside every card silently disables dragging.
+- `setDragHandleProvider(provider)` resolves a handle per card instead. The provider receives the card the press landed on and returns that card's drag area, or `nullptr` to make the whole card draggable. Setting a provider disables the global `dragHandle` completely: a card the provider answers `nullptr` for is not restricted by it. Providers run on every press, so they must be cheap and must not create or delete widgets.
 - The handle subtree must not consume mouse presses. Controls such as `QPushButton` accept the press before the grid sees it, so pressing them never starts a drag; use a passive widget (for example a `QLabel`) as the handle, or make interactive handle children mouse-transparent when clicking them is not required.
 - Dragging starts only when `dragEnabled` is true.
 - `dragThreshold` values below zero are treated as zero.
@@ -39,6 +47,17 @@ This document describes the public behavior of `YJDragGrid::DragGridWidget` and 
 - If the pressed widget is removed programmatically between press and drag start, the grid does not enter the dragging state; Esc and subsequent drags keep working.
 - Widgets dropped by the grid animate from the ghost geometry to their final cell. The target geometry always comes from the layout, never from a manually computed rectangle, so a stale layout geometry cannot leave a card at the wrong size.
 - A `DragGridWidget` placed inside another one is treated as a single card by the outer grid. Mouse dragging inside the inner grid does not start; keyboard handling stays with the inner grid because the outer one does not install key filters on a nested grid's subtree.
+
+## Drag Signals
+
+A completed drag emits, in this order:
+
+1. `dragStarted(QWidget *widget)` — the card is hidden, the placeholder sits on its slot and the mouse is grabbed (mouse drags only). The state machine is already in the dragging state when the slot runs, so it may safely call `setDragEnabled(false)`, `moveWidget()` or cancel.
+2. `dragPlaceholderChanged(int index)` — the drop slot moved. Emitted only while a drag is in progress, only when the index actually changes, and always with the clamped value the layout is using. It is not emitted for the reset to `-1`.
+3. `dragFinished(QWidget *widget, int from, int to)` — the card was dropped, with its `widgets()` index before and after the drop. `from == to` means the order did not change, in which case `itemMoved`, `orderUpdated` and `orderChanged` stay silent while `dragFinished` is still emitted. It is emitted after those reorder signals, so a slot can persist the new order first and tear down drag UI afterwards.
+4. `dragCanceled()` — the drag was abandoned (`Escape`, `setDragEnabled(false)`, removing or deleting the dragged card, `clear()`). The order is unchanged.
+
+`dragFinished` and `dragCanceled` are mutually exclusive: exactly one of them ends a drag. The single exception is a dragged card destroyed while the drag is active — the drag is cleaned up silently, because emitting a signal while the card is being destroyed would hand out a dangling pointer.
 
 ## Keyboard
 

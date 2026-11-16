@@ -78,6 +78,13 @@ private slots:
     void clear_duringDrag_endsDragState();
     void mouseDrag_edgeAutoScrollMovesViewport();
     void emptyGrid_keepsHeightForEmptyState();
+    void widgetAtAndIndexOf_trackWidgetOrder();
+    void moveWidget_reordersAndEmits();
+    void moveWidget_skipsNonWidgetItems();
+    void moveWidget_duringDrag_cancelsDrag();
+    void dragSignals_reportFinishedDrag();
+    void dragSignals_reportCanceledDrag();
+    void dragHandleProvider_resolvesPerCard();
 };
 
 namespace {
@@ -1675,6 +1682,249 @@ void TestDragGridWidget::emptyGrid_keepsHeightForEmptyState()
     QVERIFY(grid->height() > 0);
     QVERIFY(label->geometry().isValid());
     QVERIFY(label->height() > 0);
+}
+
+void TestDragGridWidget::widgetAtAndIndexOf_trackWidgetOrder()
+{
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    prepareGrid(&grid, first, second);
+
+    QCOMPARE(grid.widgetAt(0), first);
+    QCOMPARE(grid.widgetAt(1), second);
+    QVERIFY(!grid.widgetAt(-1));
+    QVERIFY(!grid.widgetAt(2));
+
+    QCOMPARE(grid.indexOf(first), 0);
+    QCOMPARE(grid.indexOf(second), 1);
+    QCOMPARE(grid.indexOf(nullptr), -1);
+
+    QWidget stranger;
+    QCOMPARE(grid.indexOf(&stranger), -1);
+
+    QVERIFY(grid.moveWidget(0, 1));
+    QCOMPARE(grid.widgetAt(0), second);
+    QCOMPARE(grid.indexOf(first), 1);
+}
+
+void TestDragGridWidget::moveWidget_reordersAndEmits()
+{
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    auto *third = createItem(QStringLiteral("third"));
+    prepareGrid(&grid, first, second, third);
+
+    QSignalSpy movedSpy(&grid, &DragGridWidget::itemMoved);
+    QSignalSpy orderSpy(&grid, &DragGridWidget::orderChanged);
+
+    QVERIFY(grid.moveWidget(0, 2));
+    QCOMPARE(objectNames(grid.widgets()), QStringList({QStringLiteral("second"),
+                                                       QStringLiteral("third"),
+                                                       QStringLiteral("first")}));
+    QCOMPARE(movedSpy.count(), 1);
+    QCOMPARE(orderSpy.count(), 1);
+    QCOMPARE(movedSpy.first().at(0).toInt(), 0);
+    QCOMPARE(movedSpy.first().at(1).toInt(), 2);
+
+    // 位置未变与索引越界都不移动，也不发信号：越界不做静默收敛，
+    // 否则调用方的索引 bug 会退化成"移动到末尾"。
+    QVERIFY(!grid.moveWidget(0, 0));
+    QVERIFY(!grid.moveWidget(-1, 1));
+    QVERIFY(!grid.moveWidget(0, 3));
+    QVERIFY(!grid.moveWidget(3, 0));
+    QCOMPARE(movedSpy.count(), 1);
+    QCOMPARE(orderSpy.count(), 1);
+}
+
+void TestDragGridWidget::moveWidget_skipsNonWidgetItems()
+{
+    // 回归测试：moveWidget() 的参数是 widgets() 顺序，内部必须换算成布局索引，
+    // 否则存在 spacer 时会移动错对象。
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    auto *third = createItem(QStringLiteral("third"));
+    prepareGrid(&grid, first, second, third);
+
+    grid.layout()->addItem(new QSpacerItem(10, 10));
+    QCOMPARE(grid.count(), 4);
+    QCOMPARE(grid.widgets().size(), 3);
+
+    QVERIFY(grid.moveWidget(0, 2));
+    QCOMPARE(objectNames(grid.widgets()), QStringList({QStringLiteral("second"),
+                                                       QStringLiteral("third"),
+                                                       QStringLiteral("first")}));
+}
+
+void TestDragGridWidget::moveWidget_duringDrag_cancelsDrag()
+{
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    auto *third = createItem(QStringLiteral("third"));
+    prepareGrid(&grid, first, second, third);
+    grid.setDragEnabled(true);
+
+    int canceledCount = 0;
+    connect(&grid, &DragGridWidget::dragCanceled, this, [&canceledCount]() { ++canceledCount; });
+
+    beginMouseDrag(&grid, first->geometry().center(), third->geometry().center());
+    QVERIFY(grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
+
+    QVERIFY(grid.moveWidget(0, 2));
+    QCoreApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+    QCOMPARE(canceledCount, 1);
+    QVERIFY(!grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
+    QVERIFY(QWidget::mouseGrabber() == nullptr);
+    QVERIFY(first->isVisible());
+    QCOMPARE(objectNames(grid.widgets()), QStringList({QStringLiteral("second"),
+                                                       QStringLiteral("third"),
+                                                       QStringLiteral("first")}));
+}
+
+void TestDragGridWidget::dragSignals_reportFinishedDrag()
+{
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    auto *third = createItem(QStringLiteral("third"));
+    prepareGrid(&grid, first, second, third);
+    grid.setDragEnabled(true);
+
+    int startedCount = 0;
+    QWidget *startedCard = nullptr;
+    int placeholderChanges = 0;
+    int lastPlaceholderIndex = -1;
+    int canceledCount = 0;
+    int finishedCount = 0;
+    QWidget *finishedCard = nullptr;
+    int finishedFrom = -1;
+    int finishedTo = -1;
+
+    connect(&grid, &DragGridWidget::dragStarted, this, [&](QWidget *widget) {
+        ++startedCount;
+        startedCard = widget;
+    });
+    connect(&grid, &DragGridWidget::dragPlaceholderChanged, this, [&](int index) {
+        ++placeholderChanges;
+        lastPlaceholderIndex = index;
+    });
+    connect(&grid, &DragGridWidget::dragCanceled, this, [&canceledCount]() { ++canceledCount; });
+    connect(&grid, &DragGridWidget::dragFinished, this,
+            [&](QWidget *widget, int from, int to) {
+                ++finishedCount;
+                finishedCard = widget;
+                finishedFrom = from;
+                finishedTo = to;
+            });
+
+    QSignalSpy orderSpy(&grid, &DragGridWidget::orderChanged);
+
+    // 原地释放（落在自己单元格左半区）：顺序不变，但 dragFinished 仍须发出。
+    const QRect ownedCell = first->geometry();
+    dragFromTo(&grid, ownedCell.center(),
+               QPoint(ownedCell.left() + ownedCell.width() / 4, ownedCell.center().y()));
+
+    QCOMPARE(startedCount, 1);
+    QCOMPARE(startedCard, first);
+    QCOMPARE(canceledCount, 0);
+    QCOMPARE(finishedCount, 1);
+    QCOMPARE(finishedCard, first);
+    QCOMPARE(finishedFrom, finishedTo);
+    QCOMPARE(orderSpy.count(), 0);
+    QVERIFY(placeholderChanges >= 1);
+    QVERIFY(lastPlaceholderIndex >= 0);
+
+    // 跨格释放：顺序信号与 dragFinished 都发，dragFinished 排在顺序信号之后。
+    dragFromTo(&grid, first->geometry().center(), third->geometry().center() + QPoint(60, 0));
+
+    QCOMPARE(startedCount, 2);
+    QCOMPARE(finishedCount, 2);
+    QCOMPARE(finishedCard, first);
+    QCOMPARE(finishedFrom, 0);
+    QCOMPARE(finishedTo, 2);
+    QCOMPARE(orderSpy.count(), 1);
+}
+
+void TestDragGridWidget::dragSignals_reportCanceledDrag()
+{
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    auto *third = createItem(QStringLiteral("third"));
+    prepareGrid(&grid, first, second, third);
+    grid.setDragEnabled(true);
+
+    int startedCount = 0;
+    int canceledCount = 0;
+    int finishedCount = 0;
+    connect(&grid, &DragGridWidget::dragStarted, this, [&startedCount](QWidget *) { ++startedCount; });
+    connect(&grid, &DragGridWidget::dragCanceled, this, [&canceledCount]() { ++canceledCount; });
+    connect(&grid, &DragGridWidget::dragFinished, this,
+            [&finishedCount](QWidget *, int, int) { ++finishedCount; });
+
+    beginMouseDrag(&grid, first->geometry().center(), third->geometry().center());
+    QTest::keyClick(&grid, Qt::Key_Escape);
+    QCoreApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+    QCOMPARE(startedCount, 1);
+    QCOMPARE(canceledCount, 1);
+    QCOMPARE(finishedCount, 0);
+    QCOMPARE(objectNames(grid.widgets()), QStringList({QStringLiteral("first"),
+                                                       QStringLiteral("second"),
+                                                       QStringLiteral("third")}));
+    QVERIFY(first->isVisible());
+}
+
+void TestDragGridWidget::dragHandleProvider_resolvesPerCard()
+{
+    // 回归测试：每卡片手柄解析器优先于全局手柄，返回 nullptr 表示整张可拖拽，
+    // 且不回落到 setDragHandle()。
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    auto *handle = new QLabel(QStringLiteral("handle"), first);
+    handle->setObjectName(QStringLiteral("handle"));
+    handle->setGeometry(0, 0, 100, 24);
+    prepareGrid(&grid, first, second);
+    grid.setDragEnabled(true);
+
+    grid.setDragHandleProvider([handle](QWidget *card) -> QWidget * {
+        return card->objectName() == QStringLiteral("first") ? handle : nullptr;
+    });
+    QVERIFY(grid.dragHandleProvider());
+
+    // first 的卡片主体（手柄之外）按下：不启动拖拽。
+    const QPoint bodyPress = first->mapTo(&grid, QPoint(first->width() / 2, first->height() - 10));
+    sendMouseToGrid(&grid, QEvent::MouseButtonPress, bodyPress, Qt::LeftButton, Qt::LeftButton);
+    sendMouseToGrid(&grid, QEvent::MouseMove, bodyPress + QPoint(40, 0), Qt::NoButton, Qt::LeftButton);
+    QCoreApplication::processEvents();
+    QVERIFY(!grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
+    sendMouseToGrid(&grid, QEvent::MouseButtonRelease, bodyPress + QPoint(40, 0),
+                    Qt::LeftButton, Qt::NoButton);
+    QCoreApplication::processEvents();
+
+    // second 没有手柄：任意位置都能拾取。
+    const QPoint secondPress = second->geometry().center();
+    sendMouseToGrid(&grid, QEvent::MouseButtonPress, secondPress, Qt::LeftButton, Qt::LeftButton);
+    sendMouseToGrid(&grid, QEvent::MouseMove, secondPress + QPoint(40, 0),
+                    Qt::NoButton, Qt::LeftButton);
+    QCoreApplication::processEvents();
+    QVERIFY(grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
+
+    QTest::keyClick(&grid, Qt::Key_Escape);
+    QCoreApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QVERIFY(!grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
+
+    // 清空解析器后回落到全局手柄（未设置 → 整张卡片可拖拽）。
+    grid.setDragHandleProvider(DragGridWidget::DragHandleProvider());
+    QVERIFY(!grid.dragHandleProvider());
 }
 
 QTEST_MAIN(TestDragGridWidget)

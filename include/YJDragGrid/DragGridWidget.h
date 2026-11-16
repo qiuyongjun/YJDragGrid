@@ -6,6 +6,8 @@
 #include <QSize>
 #include <QWidget>
 
+#include <functional>
+
 #include <YJDragGrid/YJDragGridGlobal.h>
 
 class QLabel;
@@ -41,6 +43,10 @@ class YJDRAGGRID_EXPORT DragGridWidget : public QWidget
     Q_PROPERTY(bool emptyStateVisible READ emptyStateVisible WRITE setEmptyStateVisible)
 
 public:
+    // 每卡片拖拽手柄解析器：入参为一张已加入网格的卡片，返回它的拖拽区域。
+    // 返回 nullptr 表示该卡片整张可拖拽；设置了解析器后 setDragHandle() 不再生效。
+    using DragHandleProvider = std::function<QWidget *(QWidget *card)>;
+
     // 创建拖拽网格容器；传入滚动区域后可启用拖拽边缘自动滚动。
     explicit DragGridWidget(QScrollArea *scrollArea = nullptr, QWidget *parent = nullptr);
     ~DragGridWidget() override;
@@ -66,6 +72,14 @@ public:
     int count() const;
     // 按当前顺序返回所有子控件。
     QList<QWidget *> widgets() const;
+    // 按 widgets() 顺序返回指定位置的控件，越界返回 nullptr。
+    QWidget *widgetAt(int index) const;
+    // 返回控件在 widgets() 顺序中的索引，未找到返回 -1。
+    int indexOf(const QWidget *widget) const;
+    // 按 widgets() 顺序把控件从 from 移到 to（移动后的最终位置）；from 或 to
+    // 越界、位置未变化时返回 false 且不改动任何状态。成功移动前会先取消当前拖拽，
+    // 并与拖拽重排一样发出 itemMoved / orderUpdated / orderChanged。
+    bool moveWidget(int from, int to);
 
     // 返回单元格最小尺寸。
     QSize minimumCellSize() const;
@@ -92,6 +106,10 @@ public:
     // 设置拖拽手柄；仅手柄自身或其子控件可启动拖拽。
     // 手柄必须位于某个已加入网格的卡片子树内，否则拖拽永远不会启动。
     void setDragHandle(QWidget *handle);
+    // 设置每卡片手柄解析器；传入空 std::function 取消解析器并回落到 setDragHandle()。
+    void setDragHandleProvider(DragHandleProvider provider);
+    // 返回当前每卡片手柄解析器，未设置时为空。
+    DragHandleProvider dragHandleProvider() const;
 
     // 返回自动滚动定时器间隔。
     int scrollTimerInterval() const;
@@ -154,6 +172,20 @@ signals:
     // 用户拖拽改变顺序后发出当前完整顺序。
     void orderUpdated(const QList<QWidget *> &widgets);
 
+    // 拖拽开始：卡片已隐藏、占位符已就位、鼠标已抓取（鼠标拖拽时）。
+    // 状态机此刻已是 Dragging，槽函数里可以安全调用 setDragEnabled(false)。
+    void dragStarted(QWidget *widget);
+    // 拖拽进行中落点变化，参数为新的占位索引。结束与取消不单独发 -1，
+    // 用 dragFinished / dragCanceled 收尾即可。
+    void dragPlaceholderChanged(int index);
+    // 拖拽被取消（Escape、setDragEnabled(false)、移除或销毁被拖拽卡片）：
+    // 顺序保持不变。被拖拽卡片在拖拽中被销毁时不发本信号（对象正在析构）。
+    void dragCanceled();
+    // 拖拽落位完成，参数为被拖拽卡片与它在 widgets() 顺序中的前后索引。
+    // 顺序信号（itemMoved / orderUpdated / orderChanged）先于本信号发出，
+    // 且顺序未变时同样发出本信号。
+    void dragFinished(QWidget *widget, int from, int to);
+
 protected:
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
@@ -194,7 +226,15 @@ private:
     void startKeyboardDrag();
     void movePlaceholderByKey(int key);
 
-    bool isUnderDragHandle(QWidget *widget) const;
+    // 返回该卡片当前生效的拖拽手柄：解析器优先，其次全局手柄；都没有时返回 nullptr
+    // （表示整张卡片可拖拽）。
+    QWidget *dragHandleForCard(QWidget *card) const;
+    // 判断控件是否位于指定手柄的子树内。
+    bool isUnderDragHandle(QWidget *widget, const QWidget *handle) const;
+    // 置位 Dragging 并发 dragStarted：先改状态，槽函数里看到的才是完整拖拽态。
+    void enterDraggingState(QWidget *widget);
+    // 设置占位索引，拖拽进行中变化时发 dragPlaceholderChanged。
+    void applyPlaceholderIndex(int index);
 
     void createDragGhost(QWidget *source);
     void updateDragGhostPosition(const QPoint &cursorPos);
@@ -227,6 +267,8 @@ private:
     int m_dragThreshold = 6;
     qreal m_ghostScale = 1.05;
     QPointer<QWidget> m_dragHandle;
+    // 每卡片手柄解析器；非空时优先于 m_dragHandle。
+    DragHandleProvider m_dragHandleProvider;
     int m_scrollTimerInterval = 16;
     int m_animationDuration = 200;
 
