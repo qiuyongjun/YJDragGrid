@@ -25,6 +25,7 @@ This document describes the public behavior of `YJDragGrid::DragGridWidget` and 
 
 - `widgetAt(index)` returns the widget at a `widgets()` index, or `nullptr` when the index is out of range.
 - `indexOf(widget)` returns the `widgets()` index of a widget, or `-1`. Non-widget layout items never affect this index.
+- Both build the widget list on every call, so a loop that walks the whole grid should take one `widgets()` snapshot instead of calling them per index.
 - `moveWidget(from, to)` moves a widget to its final position in `widgets()` order. Both indices must be existing positions: out-of-range values return `false` instead of being clamped, so a caller's index bug cannot silently degrade into "move to the end". A move that would not change the position returns `false` and changes nothing.
 - `moveWidget()` behaves like a user reorder as far as signals are concerned: a successful move cancels an active drag first (emitting the usual `dragCanceled()`), then emits `itemMoved`, `orderUpdated` and `orderChanged`. A rejected call changes nothing, including the drag state.
 
@@ -55,7 +56,7 @@ A completed drag emits, in this order:
 1. `dragStarted(QWidget *widget)` — the card is hidden, the placeholder sits on its slot and the mouse is grabbed (mouse drags only). The state machine is already in the dragging state when the slot runs, so it may safely call `setDragEnabled(false)`, `moveWidget()` or cancel.
 2. `dragPlaceholderChanged(int index)` — the drop slot moved. Emitted only while a drag is in progress, only when the index actually changes, and always with the clamped value the layout is using. It is not emitted for the reset to `-1`.
 3. `dragFinished(QWidget *widget, int from, int to)` — the card was dropped, with its `widgets()` index before and after the drop. `from == to` means the order did not change, in which case `itemMoved`, `orderUpdated` and `orderChanged` stay silent while `dragFinished` is still emitted. It is emitted after those reorder signals, so a slot can persist the new order first and tear down drag UI afterwards.
-4. `dragCanceled()` — the drag was abandoned (`Escape`, `setDragEnabled(false)`, removing or deleting the dragged card, `clear()`). The order is unchanged.
+4. `dragCanceled()` — the drag was abandoned: `Escape`, `setDragEnabled(false)`, removing the dragged card through `removeWidget()`, `deleteWidget()` or `takeWidget()`, or calling `clear()`. The order is unchanged.
 
 `dragFinished` and `dragCanceled` are mutually exclusive: exactly one of them ends a drag. The single exception is a dragged card destroyed while the drag is active — the drag is cleaned up silently, because emitting a signal while the card is being destroyed would hand out a dangling pointer.
 

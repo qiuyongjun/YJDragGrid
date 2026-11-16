@@ -1836,8 +1836,9 @@ void TestDragGridWidget::dragSignals_reportFinishedDrag()
     QCOMPARE(finishedCard, first);
     QCOMPARE(finishedFrom, finishedTo);
     QCOMPARE(orderSpy.count(), 0);
-    QVERIFY(placeholderChanges >= 1);
-    QVERIFY(lastPlaceholderIndex >= 0);
+    // 悬停在自己的占位格内落点不变，因此没有 dragPlaceholderChanged：
+    // 拖拽开始时的初始占位索引不算一次"变化"。
+    QCOMPARE(placeholderChanges, 0);
 
     // 跨格释放：顺序信号与 dragFinished 都发，dragFinished 排在顺序信号之后。
     dragFromTo(&grid, first->geometry().center(), third->geometry().center() + QPoint(60, 0));
@@ -1848,6 +1849,8 @@ void TestDragGridWidget::dragSignals_reportFinishedDrag()
     QCOMPARE(finishedFrom, 0);
     QCOMPARE(finishedTo, 2);
     QCOMPARE(orderSpy.count(), 1);
+    QVERIFY(placeholderChanges >= 1);
+    QVERIFY(lastPlaceholderIndex >= 0);
 }
 
 void TestDragGridWidget::dragSignals_reportCanceledDrag()

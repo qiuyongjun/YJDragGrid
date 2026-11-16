@@ -76,7 +76,7 @@
 - `docs/api.md` 补充 `DragGridLayout` 的公开契约（索引空间、占位槽、`targetIndexAt` / `moveItem`、几何动画），此前只覆盖 `DragGridWidget`。
 - README 英文版补齐"定位与未来计划"章节与项目结构说明，与中文版对齐。
 - 补充回归测试：`dragHandle` 手柄过滤、拖拽中 `clear()`、边缘自动滚动、`equalCellSizeEnabled(false)` 布局、空网格建议高度——这些路径此前没有自动化覆盖。
-- 版本号提升到 `0.4.0`：`insertWidget()` 索引语义调整与新增信号属于公共 API 变化，按语义化版本发布次版本号。
+- 版本号提升到 `0.4.0`：`insertWidget()` 索引语义调整与新增信号属于公共 API 变化，按语义化版本发布次版本号。以共享库方式构建（`-DYJDRAGGRID_BUILD_SHARED=ON`）时类布局与元对象均发生变化，下游需重新编译，不能与 0.3.0 的二进制混用。
 - 安装产物 consumer 增加对新信号、手柄解析器与查询/重排接口的断言，CI 在 Unix 与 Windows 上都会实际运行它。
 
 ## [0.3.0] - 2026-07-01

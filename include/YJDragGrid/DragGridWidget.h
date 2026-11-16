@@ -178,8 +178,10 @@ signals:
     // 拖拽进行中落点变化，参数为新的占位索引。结束与取消不单独发 -1，
     // 用 dragFinished / dragCanceled 收尾即可。
     void dragPlaceholderChanged(int index);
-    // 拖拽被取消（Escape、setDragEnabled(false)、移除或销毁被拖拽卡片）：
-    // 顺序保持不变。被拖拽卡片在拖拽中被销毁时不发本信号（对象正在析构）。
+    // 拖拽被取消：Escape、setDragEnabled(false)、通过 removeWidget()/deleteWidget()/
+    // takeWidget()/clear() 移除被拖拽卡片。取消不改变顺序。
+    // 被拖拽卡片被外部直接 delete 时不发本信号——此时对象正在析构，
+    // 把它的指针交给槽函数只会换来悬垂引用。
     void dragCanceled();
     // 拖拽落位完成，参数为被拖拽卡片与它在 widgets() 顺序中的前后索引。
     // 顺序信号（itemMoved / orderUpdated / orderChanged）先于本信号发出，
