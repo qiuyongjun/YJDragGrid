@@ -129,9 +129,9 @@ jobs:
       - name: Build examples
         run: cmake --build build --config Release
 
-  # 告警收紧到 -Werror 单独成 job：先用 continue-on-error 观察一段时间，
-  # 确认库与测试在 -Wall -Wextra -Wpedantic 下干净后再转为阻塞项，
-  # 避免新开关在一次提交里同时引入告警和红灯。
+  # 告警收紧到 -Werror 单独成 job。已在本地 GCC 13.1 + Qt 6.9.3 上确认库、测试与
+  # 示例在 -Wall -Wextra -Wpedantic 下零告警；仍保留 continue-on-error，等 CI
+  # runner 的编译器（版本可能比本地新）也稳定通过一次后再转为阻塞项。
   warnings:
     runs-on: ubuntu-latest
     continue-on-error: true
