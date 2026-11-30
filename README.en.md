@@ -4,20 +4,21 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/qiuyongjun/YJDragGrid)](https://github.com/qiuyongjun/YJDragGrid/releases)
 
-A reusable Qt Widgets component for draggable grid layouts.
+A draggable card grid for Qt Widgets: reorder with the mouse or the keyboard, without the state machine collapsing at the edges.
 
-YJDragGrid provides a custom grid layout and a container widget that supports drag-and-drop reordering, auto-scroll, and configurable column counts. It is built on top of `QLayout` and works with both Qt 5 and Qt 6.
+Most drag-grid examples only cover the happy path from press to drop. YJDragGrid treats lifetime, focus and grab ownership, and animation-versus-layout conflicts as contract: a card destroyed externally mid-drag, a `clear()`, an insert, a column change or the container's own destruction all leave no dangling pointers and no stuck state machine.
 
 > **中文文档**: [README.md](README.md)
 
 ## Features
 
-- Drag and drop to reorder cards inside a grid
-- Auto-scroll while dragging near viewport edges
-- Configurable column count and minimum cell size
-- Optional equal cell sizing and incomplete-row filling
-- Pure Qt Widgets, no third-party dependencies
-- Compatible with Qt 5.15+ and Qt 6.x
+- Mouse reordering with edge auto-scroll
+- Full keyboard path: `Space` to pick up, arrows to move, `Enter` to drop, `Escape` to cancel
+- Per-card drag handles resolved by a provider, so the whole card does not have to be draggable
+- Drag lifecycle signals plus `isDragging()`, so callers keep no shadow state
+- All 16 `Q_PROPERTY` entries carry `NOTIFY` signals, usable from Designer and property bindings
+- Configurable column count, minimum cell size, equal cell sizing and incomplete-row filling
+- Pure Qt Widgets, no third-party dependencies; Qt 5.15+ / Qt 6.x
 
 ## Preview
 
@@ -31,7 +32,23 @@ YJDragGrid provides a custom grid layout and a container widget that supports dr
 
 ## Build
 
-### Build the demo
+### With CMakePresets (recommended)
+
+The repository ships `CMakePresets.json` and reads the Qt location from the `QTDIR` environment variable:
+
+```bash
+cmake --preset debug        # Ninja + Debug: library, demo and tests
+cmake --build --preset debug
+ctest --preset debug
+
+cmake --preset release      # Ninja + Release: library and tests only
+cmake --preset vs2022       # Visual Studio 2022 x64 (Windows)
+cmake --preset sanitizers   # ASan/UBSan, GCC/Clang only
+```
+
+Without `QTDIR`, pass `-DCMAKE_PREFIX_PATH=/path/to/qt` explicitly.
+
+### Manual build
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -44,7 +61,7 @@ Run the demo:
 ./build/YJDragGridDemo
 ```
 
-### Run tests
+Run the tests:
 
 ```bash
 ctest --test-dir build --output-on-failure
@@ -162,9 +179,16 @@ grid->setDragHandleProvider([](QWidget *card) -> QWidget * {
 
 The provider runs on every press; returning `nullptr` makes that whole card draggable. Setting a provider disables `setDragHandle()`.
 
-## Scope and Roadmap
+## When to Use It
 
-YJDragGrid is not a `QGridLayout` replacement. It fills the gap Qt Widgets leaves for dynamic card grids: dashboards, configuration panels, plugin panels and asset managers that add, remove and reorder a small to medium number of `QWidget` cards.
+YJDragGrid is not a `QGridLayout` replacement. It fills the gap Qt Widgets leaves for dynamic card grids.
+
+| Situation | Choice |
+|---|---|
+| Dashboards, plugin panels, asset managers: dozens of cards, added, removed and reordered | YJDragGrid |
+| Fixed forms and static layouts | `QGridLayout` |
+| Tens of thousands of rows needing virtualization | `QListView` / `QTableView` with a custom delegate |
+| Row/column spanning, masonry, QML | Out of scope |
 
 ### Shipped in v0.5.0
 

@@ -14,6 +14,8 @@
 ### Changed
 
 - 配置类 setter 在钳位后取值未变化时提前返回，跳过无谓的 `updateGeometry()` 与占位符重算。`setDragEnabled()` 例外：它保留原有清理路径，重复调用仍会复位 Pressed 状态，避免在收紧判重时顺带改掉既有行为。
+- README 首屏改为按「边界情况是否收干净」定位，并补一张与 `QGridLayout` / `QListView` 的选择对照表：此前的首屏卖点（拖拽重排、自动滚动、可配置列数）是同类组件的标配，没有回答「为什么选这个库」。
+- 新增 `CMakePresets.json`（`debug` / `release` / `vs2022` / `sanitizers`）：Qt 路径从 `QTDIR` 读取，不必在仓库里写死本机路径；README 构建段改为 presets 优先，手工命令保留。
 - `docs/release.md` 的发布清单增加「确认 tag 指向的提交已通过 CI」一步：0.5.0 之前的发布断层，缺的正是这道检查。
 
 ## [0.5.0] - 2026-11-30

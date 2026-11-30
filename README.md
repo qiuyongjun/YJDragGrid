@@ -4,20 +4,21 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/qiuyongjun/YJDragGrid)](https://github.com/qiuyongjun/YJDragGrid/releases)
 
-一个可复用的 Qt Widgets 拖拽网格布局组件。
+Qt Widgets 的拖拽卡片网格：鼠标和键盘都能重排，边界情况下状态机不塌。
 
-YJDragGrid 基于 `QLayout` 实现了一套自定义网格布局，并提供了支持拖拽重排、自动滚动、列数可配置的容器控件，同时兼容 Qt 5 与 Qt 6。
+多数拖拽网格示例只处理「拖动—放下」这一条顺利路径。YJDragGrid 把拖拽期间的对象生命周期、焦点与键鼠抓取、动画与布局 pass 的冲突当作契约写进测试：拖拽中被外部 `delete`、`clear()`、插入、改列数、容器析构，都不会留下悬垂指针或卡死的状态机。
 
 > **English README**: [README.en.md](README.en.md)
 
 ## 功能特性
 
-- 在网格中拖拽卡片进行重排
-- 拖拽至视口边缘时自动滚动
-- 可配置列数与单元格最小尺寸
-- 支持等分单元格与不完整行填满整行
-- 纯 Qt Widgets，无第三方依赖
-- 兼容 Qt 5.15+ 与 Qt 6.x
+- 鼠标拖拽重排，拖到视口边缘自动滚动
+- 完整键盘操作：`Space` 拾取、方向键移动、`Enter` 放下、`Escape` 取消
+- 每张卡片可解析自己的拖拽手柄，不必整卡可拖
+- 拖拽生命周期信号与 `isDragging()` 状态查询，业务层无需维护影子状态
+- 16 个 `Q_PROPERTY` 全部带 `NOTIFY` 信号，可直接用于 Designer 与属性绑定
+- 列数、单元格最小尺寸、等分单元格、不完整行填满均可配置
+- 纯 Qt Widgets，无第三方依赖；Qt 5.15+ / Qt 6.x
 
 ## 效果预览
 
@@ -31,7 +32,23 @@ YJDragGrid 基于 `QLayout` 实现了一套自定义网格布局，并提供了�
 
 ## 构建
 
-### 构建演示程序
+### 使用 CMakePresets（推荐）
+
+仓库自带 `CMakePresets.json`，Qt 路径从 `QTDIR` 环境变量读取：
+
+```bash
+cmake --preset debug        # Ninja + Debug，构建库、示例与测试
+cmake --build --preset debug
+ctest --preset debug
+
+cmake --preset release      # Ninja + Release，只构建库与测试
+cmake --preset vs2022       # Visual Studio 2022 x64（Windows）
+cmake --preset sanitizers   # ASan/UBSan，仅 GCC/Clang
+```
+
+未设置 `QTDIR` 时，用 `-DCMAKE_PREFIX_PATH=/path/to/qt` 显式指定。
+
+### 手工构建
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -46,7 +63,7 @@ cmake --build build --config Release
 
 > 使用 Visual Studio 等多配置生成器时，可执行文件位于 `build/Release/` 下。
 
-### 运行测试
+运行测试：
 
 ```bash
 ctest --test-dir build --output-on-failure
@@ -164,9 +181,16 @@ grid->setDragHandleProvider([](QWidget *card) -> QWidget * {
 
 解析器在每次按下时调用，返回 `nullptr` 表示该卡片整张可拖拽；设置解析器后 `setDragHandle()` 不再生效。
 
-## 定位与未来计划
+## 什么时候用它
 
-YJDragGrid 的定位不是替代 `QGridLayout`，而是补足 Qt Widgets 在“动态卡片网格”场景中的能力：适合仪表盘、配置面板、插件面板、素材管理器等需要添加、删除、拖拽重排少量到中等数量 `QWidget` 卡片的界面。
+YJDragGrid 不替代 `QGridLayout`，补的是 Qt Widgets 在动态卡片网格上的空缺。
+
+| 场景 | 选择 |
+|---|---|
+| 仪表盘、插件面板、素材库：几十张卡片，需要增删与拖拽重排 | YJDragGrid |
+| 固定表单、静态排版 | `QGridLayout` |
+| 上万条数据、需要虚拟化 | `QListView` / `QTableView` + 自定义 delegate |
+| 跨行跨列、瀑布流、QML 界面 | 不在当前范围 |
 
 ### v0.5.0（当前版本）
 
