@@ -125,7 +125,7 @@ jobs:
           "ASSET_PATH=$asset" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Upload package artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: package-${{ runner.os }}-${{ matrix.qt-major }}
           path: ${{ env.ASSET_PATH }}
