@@ -425,9 +425,17 @@ void DragGridWidget::setMinimumCellSize(const QSize &size)
 
 void DragGridWidget::setDragEnabled(bool enable)
 {
-    // 即使值没变也要走完清理：重复调用 setDragEnabled(true) 目前会把
-    // Pressed 状态归零，收紧成 early-return 会改变既有行为。
-    const bool changed = (m_dragEnable != enable);
+    if (m_dragEnable == enable) {
+        // 值没变时只允许复位尚未越过阈值的按下。进行中的拖拽必须走
+        // cancelDrag()：旧实现无条件把状态机打回 Idle，卡片却仍隐藏、
+        // 占位符与镜像仍在，之后连释放都走不到落位。
+        if (m_dragState == DragState::Pressed) {
+            m_dragState = DragState::Idle;
+            m_pressWidget = nullptr;
+        }
+        return;
+    }
+
     if (!enable && m_dragState == DragState::Dragging) {
         cancelDrag();
         m_gridLayout->activate();
@@ -435,9 +443,7 @@ void DragGridWidget::setDragEnabled(bool enable)
     m_dragState = DragState::Idle;
     m_pressWidget = nullptr;
     m_dragEnable = enable;
-    if (changed) {
-        emit dragEnabledChanged(m_dragEnable);
-    }
+    emit dragEnabledChanged(m_dragEnable);
 }
 
 bool DragGridWidget::dragEnabled() const

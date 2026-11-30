@@ -33,6 +33,7 @@ private slots:
     void compatibilityHeader_exposesLegacyTypeName();
     void dragEnabled_togglesState();
     void isDragging_tracksDragLifecycle();
+    void setDragEnabled_trueDuringDrag_keepsDragAlive();
     void propertyNotifications_fireOnChange();
     void fillIncompleteRowEnabled_roundTripAndCompat();
     void placeholderProperties_roundTrip();
@@ -245,6 +246,30 @@ void TestDragGridWidget::isDragging_tracksDragLifecycle()
     grid.setDragEnabled(false);
     QCoreApplication::processEvents();
     QVERIFY(!grid.isDragging());
+}
+
+void TestDragGridWidget::setDragEnabled_trueDuringDrag_keepsDragAlive()
+{
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    prepareGrid(&grid, first, second);
+    grid.setDragEnabled(true);
+
+    const QPoint dropPos = second->geometry().center() + QPoint(60, 0);
+    beginMouseDrag(&grid, first->geometry().center(), dropPos);
+    QVERIFY(grid.isDragging());
+
+    // 把 dragEnabled 设成当前值不应打断进行中的拖拽：旧实现会把状态机打回
+    // Idle，却留下隐藏的卡片、占位符与镜像，之后的释放走不到落位。
+    grid.setDragEnabled(true);
+    QVERIFY(grid.isDragging());
+    QVERIFY(!first->isVisible());
+
+    sendMouseToGrid(&grid, QEvent::MouseButtonRelease, dropPos, Qt::LeftButton, Qt::NoButton);
+    QCoreApplication::processEvents();
+    QVERIFY(!grid.isDragging());
+    QVERIFY(first->isVisible());
 }
 
 void TestDragGridWidget::propertyNotifications_fireOnChange()

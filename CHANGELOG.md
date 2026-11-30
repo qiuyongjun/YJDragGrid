@@ -20,6 +20,10 @@
 - `yjdraggrid_apply_warnings()` 现在覆盖 MSVC：CMake 3.24+ 下启用 `/W4` + `/external:anglebrackets` + `/external:W0`，`YJDRAGGRID_WARNINGS_AS_ERRORS=ON` 时追加 `/WX`；更早的 CMake 保持沉默，避免第三方告警淹没本库诊断。CI 新增 `warnings-msvc` job，以阻塞方式构建这条此前无人验证的分支。
 - `docs/release.md` 的发布清单增加「确认 tag 指向的提交已通过 CI」一步：0.5.0 之前的发布断层，缺的正是这道检查。
 
+### Fixed
+
+- 拖拽进行中调用 `setDragEnabled(true)`（即设成当前值）会把状态机打回 Idle 却不清理 UI：卡片保持隐藏、占位符与拖拽镜像残留，松开鼠标也走不到落位，卡片再也回不来。现在值未变化时只复位尚未越过阈值的按下，进行中的拖拽不受影响。
+
 ### Deprecated
 
 - `<DragGridWidget.h>` 与 `<DragGridLayout.h>` 两个兼容头标记弃用：它们用 `using` 把符号注入全局命名空间，新代码应当用 `<YJDragGrid/...>` 的命名空间路径。包含时打印提示而不是发 `[[deprecated]]` 警告——后者在 `-Werror` 下会直接打断仍在用旧路径的项目，而迁移窗口期内应当只是提醒。1.0 删除。

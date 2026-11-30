@@ -11,6 +11,8 @@ Release/
 .vscode/
 .idea/
 .qtcreator/
+# Per-machine CMake presets (Qt paths, local option overrides)
+CMakeUserPresets.json
 *.user
 *.user.*
 *.pro.user
