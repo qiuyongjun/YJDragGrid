@@ -130,6 +130,6 @@ void MainWindow::refreshWidgetLabels()
 
         cardWidget->setLabel(QString("%1 / %2")
                                   .arg(index + 1)
-                                  .arg(m_customDraggableGrid->count()));
+                                  .arg(m_customDraggableGrid->widgetCount()));
     }
 }

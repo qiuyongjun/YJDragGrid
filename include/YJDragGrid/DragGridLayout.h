@@ -124,6 +124,10 @@ private:
     // 返回占位槽在布局项序列中的锚点：槽位位于该索引项之前，等于 count() 表示末尾；
     // 无占位槽时返回 -1。
     int placeholderAnchorIndex() const;
+    // 把"布局项序列中的锚点"换算成"视觉槽位序号"并收敛到有效范围；空布局返回 -1。
+    // 三处维护占位索引的路径（插入、显式移除、外部销毁）共用同一换算，避免各自
+    // 重写忽略项偏移而分叉。
+    int visualIndexFromAnchor(int anchor) const;
     int visualItemCount() const;
     QSize expandedSizeForItem(const Item &item, const QSize &cellSize) const;
     int clampedInsertIndex(int index) const;

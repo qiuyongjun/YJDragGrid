@@ -70,6 +70,9 @@ public:
     void setColumnCount(int columnCount);
     // 返回布局项数量，含 spacer 等非 widget 项；控件顺序请用 widgets()。
     int count() const;
+    // 返回受管控件的数量（不含 spacer 等非 widget 项），等于 widgets().size()。
+    // 用 count() 当卡片总数会在布局里存在 spacer 时偏大。
+    int widgetCount() const;
     // 按当前顺序返回所有子控件。
     QList<QWidget *> widgets() const;
     // 按 widgets() 顺序返回指定位置的控件，越界返回 nullptr。
@@ -90,6 +93,10 @@ public:
     void setDragEnabled(bool enable);
     // 返回是否允许拖拽重排。
     bool dragEnabled() const;
+    // 返回当前是否处于拖拽中（鼠标或键盘拖拽）。业务层在拖拽期间需要禁用
+    // 自己的删除/保存等动作时，用本函数判断，不必自己维护影子状态。
+    // 在 dragStarted 槽内已经返回 true；dragFinished / dragCanceled 槽内返回 false。
+    bool isDragging() const;
 
     // 返回触发拖拽所需的鼠标移动阈值。
     int dragThreshold() const;
@@ -172,7 +179,7 @@ signals:
     // 用户拖拽改变顺序后发出当前完整顺序。
     void orderUpdated(const QList<QWidget *> &widgets);
 
-    // 拖拽开始：卡片已隐藏、占位符已就位、鼠标已抓取（鼠标拖拽时）。
+    // 拖拽开始：卡片已隐藏、占位符已就位、键盘已抓取（鼠标拖拽时鼠标也已抓取）。
     // 状态机此刻已是 Dragging，槽函数里可以安全调用 setDragEnabled(false)。
     void dragStarted(QWidget *widget);
     // 拖拽进行中落点变化，参数为新的占位索引。结束与取消不单独发 -1，
@@ -215,7 +222,9 @@ private:
     // 控件被外部直接销毁时的清理入口，不触碰垂死的控件对象。
     void handleWidgetDestroyed(QObject *obj);
     // 启动拖拽；控件不在网格中时返回 false 且不改变拖拽状态。
-    bool startDragOperation(QWidget *widget, const QPoint &offset, bool grabMouse = true);
+    // mouseDrag 为 true 表示鼠标拖拽：抓取鼠标并启用边缘自动滚动；
+    // 为 false 表示键盘拖拽。两条路径都会抓取键盘，保证拖拽期间按键投递到网格。
+    bool startDragOperation(QWidget *widget, const QPoint &offset, bool mouseDrag = true);
     bool finishDrag();
     void cancelDrag();
     void cleanupDragUi();
@@ -281,9 +290,8 @@ private:
 
     QString m_emptyText = QStringLiteral("No items.");
     bool m_emptyStateVisible = true;
-    // 析构兜底标记。析构函数已经断开所有以本对象为接收者的连接，正常路径下
-    // destroyed 处理器不会再被触发；该标记保留为二次防护，避免将来新增连接时
-    // 回调进入成员已结束生命周期的对象。
+    // 析构标记。析构函数会先断开受管控件与定时器到本对象的连接；该标记是二次
+    // 防护，覆盖将来新增的连接，避免回调进入成员已结束生命周期的对象。
     bool m_destructing = false;
 };
 

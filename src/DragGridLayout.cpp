@@ -105,9 +105,7 @@ void DragGridLayout::insertWidget(int index, QWidget *widget, Qt::Alignment alig
         const int adjustedAnchor = insertIndex < placeholderAnchor
                 ? placeholderAnchor + 1
                 : placeholderAnchor;
-        const int ignoredIndex = m_ignoredWidget ? indexOf(m_ignoredWidget) : -1;
-        m_placeholderIndex = qBound(0, adjustedAnchor - (ignoredIndex >= 0 && ignoredIndex < adjustedAnchor ? 1 : 0),
-                                    m_items.size() - 1);
+        m_placeholderIndex = visualIndexFromAnchor(adjustedAnchor);
     }
 
     invalidate();
@@ -147,17 +145,10 @@ QLayoutItem *DragGridLayout::takeAt(int index)
         m_ignoredWidget = nullptr;
         m_placeholderIndex = -1;
     } else if (m_placeholderIndex >= 0) {
-        if (m_items.isEmpty()) {
-            m_placeholderIndex = -1;
-        } else {
-            const int adjustedAnchor = index < placeholderAnchor
-                    ? placeholderAnchor - 1
-                    : placeholderAnchor;
-            const int ignoredIndex = m_ignoredWidget ? indexOf(m_ignoredWidget) : -1;
-            m_placeholderIndex = qBound(0,
-                                        adjustedAnchor - (ignoredIndex >= 0 && ignoredIndex < adjustedAnchor ? 1 : 0),
-                                        m_items.size() - 1);
-        }
+        const int adjustedAnchor = index < placeholderAnchor
+                ? placeholderAnchor - 1
+                : placeholderAnchor;
+        m_placeholderIndex = visualIndexFromAnchor(adjustedAnchor);
     }
 
     invalidate();
@@ -181,7 +172,10 @@ void DragGridLayout::setGeometry(const QRect &rect)
     const QRect contentRect = rect.adjusted(margins.left(), margins.top(), -margins.right(), -margins.bottom());
     const int columns = effectiveColumnCount();
     const QSize cellSize = effectiveCellSize(contentRect);
-    const bool reservePlaceholder = hasActivePlaceholder();
+    // 只有"忽略项仍在布局中且占位索引有效"时才是真正的拖拽态：缺一项就退回
+    // 普通布局，否则被跳过的项不会被占位槽顶替，视觉槽位比实际项数少一个，
+    // 行数与不完整行拉伸都会按多一项计算。
+    const bool placeholderActive = hasActivePlaceholder();
     const int slotCount = visualItemCount();
     int visualIndex = 0;
 
@@ -194,12 +188,12 @@ void DragGridLayout::setGeometry(const QRect &rect)
         QWidget *widget = item->widget();
         // spacer 等非控件项同样占用槽位：rowCount()、minimumSize() 与拖拽
         // 索引都按 m_items 序列计数，空闲时跳过它们会让拖拽前后槽位错位。
-        if (widget && widget == m_ignoredWidget) {
+        if (widget && placeholderActive && widget == m_ignoredWidget) {
             continue;
         }
 
         // 只有拖拽忽略项存在时才预留占位槽，避免结束拖拽后残留索引挤开布局。
-        if (reservePlaceholder && visualIndex == m_placeholderIndex) {
+        if (placeholderActive && visualIndex == m_placeholderIndex) {
             ++visualIndex;
         }
 
@@ -543,6 +537,20 @@ int DragGridLayout::placeholderAnchorIndex() const
     return qBound(0, anchor, m_items.size());
 }
 
+int DragGridLayout::visualIndexFromAnchor(int anchor) const
+{
+    if (m_items.isEmpty()) {
+        return -1;
+    }
+
+    // 锚点是"布局项序列中的插入点"，占位索引是"视觉槽位序号"：被忽略的项不占
+    // 视觉槽，所以位于锚点之前的忽略项要把它换算出的序号减一。三处维护占位索引
+    // 的路径共用本函数，条件一旦写反只会在一个地方错，而不是三处各错一遍。
+    const int ignoredIndex = m_ignoredWidget ? indexOf(m_ignoredWidget) : -1;
+    const int visualIndex = anchor - (ignoredIndex >= 0 && ignoredIndex < anchor ? 1 : 0);
+    return qBound(0, visualIndex, m_items.size() - 1);
+}
+
 int DragGridLayout::visualItemCount() const
 {
     return m_items.size();
@@ -628,6 +636,14 @@ void DragGridLayout::setWidgetGeometryAnimated(QWidget *widget, const QRect &tar
             }
         });
     }
+    // 目标与时长都没变时不要重启：stop()+start() 会把缓动进度清零，拖拽中
+    // 每个布局 pass 都让卡片从当前位置重新开始挪，看起来永远追不上目标槽位。
+    if (animation->state() == QAbstractAnimation::Running
+        && animation->endValue().toRect() == target
+        && animation->duration() == m_animationDuration) {
+        return;
+    }
+
     animation->setDuration(m_animationDuration);
 
     animation->stop();
@@ -677,17 +693,10 @@ void DragGridLayout::removeDestroyedWidget(QWidget *widget)
         m_ignoredWidget = nullptr;
         m_placeholderIndex = -1;
     } else if (m_placeholderIndex >= 0) {
-        if (m_items.isEmpty()) {
-            m_placeholderIndex = -1;
-        } else {
-            const int adjustedAnchor = removedIndex >= 0 && removedIndex < placeholderAnchor
-                    ? placeholderAnchor - 1
-                    : placeholderAnchor;
-            const int ignoredIndex = m_ignoredWidget ? indexOf(m_ignoredWidget) : -1;
-            m_placeholderIndex = qBound(0,
-                                        adjustedAnchor - (ignoredIndex >= 0 && ignoredIndex < adjustedAnchor ? 1 : 0),
-                                        m_items.size() - 1);
-        }
+        const int adjustedAnchor = removedIndex >= 0 && removedIndex < placeholderAnchor
+                ? placeholderAnchor - 1
+                : placeholderAnchor;
+        m_placeholderIndex = visualIndexFromAnchor(adjustedAnchor);
     }
 
     invalidate();

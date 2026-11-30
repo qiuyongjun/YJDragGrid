@@ -129,6 +129,86 @@ jobs:
       - name: Build examples
         run: cmake --build build --config Release
 
+  # 共享库构建走的是 YJDRAGGRID_EXPORT/IMPORT 的另一条编译分支，静态库任务永远
+  # 碰不到。这里同时跑单元测试与"安装后消费"冒烟，跨 DLL 边界才算真的验过。
+  shared:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.0'
+          cache: true
+
+      - name: Configure shared build
+        run: >
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          -DYJDRAGGRID_BUILD_SHARED=ON
+          -DYJDRAGGRID_BUILD_EXAMPLES=OFF
+
+      - name: Build shared build
+        run: cmake --build build --config Release
+
+      - name: Test shared build
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Install shared build
+        run: cmake --install build --prefix build/install
+
+      - name: Configure installed consumer (shared)
+        run: >
+          cmake -S tests/consumer -B build/consumer -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_PREFIX_PATH="${{ github.workspace }}/build/install"
+
+      - name: Build installed consumer (shared)
+        run: cmake --build build/consumer --config Release
+
+      # 共享库不在系统默认搜索路径里，运行时必须显式指向安装目录。注意不能直接
+      # 覆盖 LD_LIBRARY_PATH：那会连 install-qt-action 注入的 Qt 库路径一起丢掉。
+      - name: Run installed consumer (shared)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: LD_LIBRARY_PATH="$PWD/build/install/lib:$LD_LIBRARY_PATH" ./build/consumer/YJDragGridConsumer
+
+  # 生命周期安全是这个库最容易回归的部分：QPointer、手工断开 destroyed 连接、
+  # deleteLater 与布局项摘除交错。常规构建跑绿并不等于没有悬垂访问，这里用
+  # ASan + UBSan 再跑一遍全部用例。Qt 自身在 offscreen 平台会保留字体与缓冲区
+  # 分配，leak 检测只会淹没真实报告，因此只关 leak，保留 use-after-free /
+  # 越界 / 未定义行为检测。
+  sanitizers:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.0'
+          cache: true
+
+      - name: Configure with sanitizers
+        run: >
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+          -DYJDRAGGRID_BUILD_EXAMPLES=OFF
+          -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize=vptr -fno-omit-frame-pointer"
+          -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+
+      - name: Build with sanitizers
+        run: cmake --build build --config Debug
+
+      - name: Test under ASan/UBSan
+        env:
+          QT_QPA_PLATFORM: offscreen
+          ASAN_OPTIONS: detect_leaks=0:halt_on_error=1:abort_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: ctest --test-dir build --output-on-failure
+
   # 告警收紧到 -Werror 单独成 job。已在本地 GCC 13.1 + Qt 6.9.3 上确认库、测试与
   # 示例在 -Wall -Wextra -Wpedantic 下零告警；仍保留 continue-on-error，等 CI
   # runner 的编译器（版本可能比本地新）也稳定通过一次后再转为阻塞项。

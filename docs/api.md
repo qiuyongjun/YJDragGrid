@@ -24,6 +24,7 @@ This document describes the public behavior of `YJDragGrid::DragGridWidget` and 
 ## Query and Reorder
 
 - `widgetAt(index)` returns the widget at a `widgets()` index, or `nullptr` when the index is out of range.
+- `widgetCount()` returns the number of managed widgets, i.e. `widgets().size()`. `count()` counts layout items and is larger once spacers are present, so it is the wrong source for a card total.
 - `indexOf(widget)` returns the `widgets()` index of a widget, or `-1`. Non-widget layout items never affect this index.
 - Both build the widget list on every call, so a loop that walks the whole grid should take one `widgets()` snapshot instead of calling them per index.
 - `moveWidget(from, to)` moves a widget to its final position in `widgets()` order. Both indices must be existing positions: out-of-range values return `false` instead of being clamped, so a caller's index bug cannot silently degrade into "move to the end". A move that would not change the position returns `false` and changes nothing.
@@ -31,6 +32,7 @@ This document describes the public behavior of `YJDragGrid::DragGridWidget` and 
 
 ## Dragging
 
+- `isDragging()` reports whether a drag is in progress (mouse or keyboard). It is already `true` inside a `dragStarted` slot and `false` inside `dragFinished` / `dragCanceled` slots, so business code can gate its own actions without keeping a shadow flag. The `Pressed` state before the threshold is not reported as dragging.
 - `dragHandle` restricts where a mouse drag can start: only the handle itself or its descendants can pick up a card. The handle must live inside a card that is already added to the grid; a handle outside every card silently disables dragging.
 - `setDragHandleProvider(provider)` resolves a handle per card instead. The provider receives the card the press landed on and returns that card's drag area, or `nullptr` to make the whole card draggable. Setting a provider disables the global `dragHandle` completely: a card the provider answers `nullptr` for is not restricted by it. Providers run on every press, so they must be cheap and must not create or delete widgets.
 - The handle subtree must not consume mouse presses. Controls such as `QPushButton` accept the press before the grid sees it, so pressing them never starts a drag; use a passive widget (for example a `QLabel`) as the handle, or make interactive handle children mouse-transparent when clicking them is not required.
@@ -45,6 +47,7 @@ This document describes the public behavior of `YJDragGrid::DragGridWidget` and 
 - Edge auto-scroll requires a `QScrollArea` supplied to the constructor; without one the grid still reorders but never scrolls. It runs only during mouse drags and tracks the real cursor position (`QCursor::pos()`), so it keeps scrolling while the mouse rests at the viewport edge; the step speed saturates at `autoScrollMaxSpeed`. The configured `autoScrollMargin` is capped at half the smaller viewport dimension, so opposite edge zones cannot overlap. Keyboard drags scroll the viewport through placeholder visibility (`ensurePlaceholderVisible`).
 - While edge auto-scroll moves the content, the drag ghost and the placeholder are recomputed from the real cursor position, so the landing hint stays anchored under the pointer instead of drifting with the content.
 - A mouse press while a keyboard drag is active cancels the keyboard drag first. The pressed card is then evaluated normally, so the hidden card is always restored and the state machine never keeps an orphaned drag target.
+- While a drag is active the grid holds the keyboard grab (for mouse and keyboard drags alike). The dragged card is hidden and `clearFocus()` leaves no widget with focus, so without the grab `Escape`, the arrow keys and `Enter` would be delivered to the window instead of the grid. The grab is released when the drag finishes, is canceled, or the grid is destroyed.
 - If the pressed widget is removed programmatically between press and drag start, the grid does not enter the dragging state; Esc and subsequent drags keep working.
 - Widgets dropped by the grid animate from the ghost geometry to their final cell. The target geometry always comes from the layout, never from a manually computed rectangle, so a stale layout geometry cannot leave a card at the wrong size.
 - A `DragGridWidget` placed inside another one is treated as a single card by the outer grid. Mouse dragging inside the inner grid does not start; keyboard handling stays with the inner grid because the outer one does not install key filters on a nested grid's subtree.
@@ -53,7 +56,7 @@ This document describes the public behavior of `YJDragGrid::DragGridWidget` and 
 
 A completed drag emits, in this order:
 
-1. `dragStarted(QWidget *widget)` — the card is hidden, the placeholder sits on its slot and the mouse is grabbed (mouse drags only). The state machine is already in the dragging state when the slot runs, so it may safely call `setDragEnabled(false)`, `moveWidget()` or cancel.
+1. `dragStarted(QWidget *widget)` — the card is hidden, the placeholder sits on its slot, the keyboard is grabbed and, for mouse drags, the mouse is grabbed too. The state machine is already in the dragging state when the slot runs, so it may safely call `setDragEnabled(false)`, `moveWidget()` or cancel.
 2. `dragPlaceholderChanged(int index)` — the drop slot moved. Emitted only while a drag is in progress, only when the index actually changes, and always with the clamped value the layout is using. It is not emitted for the reset to `-1`.
 3. `dragFinished(QWidget *widget, int from, int to)` — the card was dropped, with its `widgets()` index before and after the drop. `from == to` means the order did not change, in which case `itemMoved`, `orderUpdated` and `orderChanged` stay silent while `dragFinished` is still emitted. It is emitted after those reorder signals, so a slot can persist the new order first and tear down drag UI afterwards.
 4. `dragCanceled()` — the drag was abandoned: `Escape`, `setDragEnabled(false)`, removing the dragged card through `removeWidget()`, `deleteWidget()` or `takeWidget()`, or calling `clear()`. The order is unchanged.
@@ -63,6 +66,7 @@ A completed drag emits, in this order:
 ## Keyboard
 
 - `Space` picks up the focused card; arrow keys move the placeholder; `Enter` drops it; `Escape` cancels and leaves the order unchanged.
+- A keyboard drag moves the drag ghost with the placeholder: there is no cursor to follow, and a ghost frozen on the card's original slot looks like the card was never picked up. A mouse drag keeps the ghost under the pointer instead.
 - While `dragEnabled` is true, `Space` takes priority over the activation of focusable controls inside a card (buttons, checkboxes). Without this priority a focused close button would consume `Space` and activate instead of starting a keyboard drag.
 - `Space` is left untouched for text inputs, combo boxes, sliders and scroll areas inside a card, so typing spaces keeps working. Those widgets are never turned into pick-up targets.
 - Arrow keys, `Enter` and `Escape` are only intercepted while a drag is active; otherwise they keep their normal widget semantics.
@@ -79,6 +83,7 @@ A completed drag emits, in this order:
 - `fillIncompleteRowEnabled` lets incomplete rows distribute their remaining items across the row.
 - `compactWhenSparseEnabled` is a compatibility alias for `fillIncompleteRowEnabled`.
 - An empty grid keeps the empty state visible: `sizeHint()` and `heightForWidth()` report a preferred height of `120` px plus the contents margins, so the label is not squeezed into an invalid rectangle inside a plain layout. `minimumSize()` still reports the margins only, so the container can be compressed when the parent layout needs the space.
+- Layout direction is ignored: cells are always placed left to right (alignment uses `QStyle::alignedRect` with `Qt::LeftToRight`), so right-to-left locales get the same geometry as left-to-right ones.
 
 ## Empty State
 
@@ -121,7 +126,7 @@ A completed drag emits, in this order:
 - Index spaces are distinct. `count()`, `itemAt()` and `takeAt()` address every layout item, including non-widget items such as spacers; `widgets()` and `indexOf()` address widget items only. `DragGridWidget` exposes the widget index space, so callers never have to translate between the two.
 - Non-widget items occupy a slot but receive no geometry: they affect cell positions and drop-target calculation, nothing else.
 - `cellRectForIndex(index, contentsRect)` returns the cell rectangle for a visual index. While no drag is active this is the `widgets()` index space; during a drag the reserved placeholder slot is included in the count.
-- `ignoredWidget` / `placeholderIndex` describe the drag-time slot reservation and are only meaningful together: `setGeometry()` skips the ignored widget, and `placeholderIndex` names the visual slot that reservation leaves behind. A placeholder index without an ignored widget reserves nothing.
+- `ignoredWidget` / `placeholderIndex` describe the drag-time slot reservation and are only meaningful together: while both are valid, `setGeometry()` skips the ignored widget, and `placeholderIndex` names the visual slot that reservation leaves behind. A placeholder index without an ignored widget reserves nothing; an ignored widget without a valid placeholder index does not hide anything either, because the slot count would otherwise be one short of the item count.
 - `targetIndexAt(pos)` maps a container-local position to the insertion index accepted by `moveItem()`, including the compensation for a reserved placeholder slot. It returns `-1` when the layout has no geometry to hit-test against.
 - `moveItem(from, to)` reorders layout items and reports whether the item actually moved. It does not renumber an active `placeholderIndex`, so finish a drag by calling `moveItem()` and then resetting `ignoredWidget` and `placeholderIndex`.
 - Signals are driven by the widget index space: `itemMoved()` is only emitted when the moved widget's `widgets()` index actually changed, so a move that only crosses a non-widget item is silent.

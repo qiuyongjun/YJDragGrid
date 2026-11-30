@@ -16,6 +16,7 @@
 #include <QSpacerItem>
 #include <QVBoxLayout>
 #include <QWidget>
+#include <QWindow>
 
 #include <DragGridWidget.h>
 #include <YJDragGrid/DragGridLayout.h>
@@ -31,6 +32,7 @@ private slots:
     void metaProperties_areExposed();
     void compatibilityHeader_exposesLegacyTypeName();
     void dragEnabled_togglesState();
+    void isDragging_tracksDragLifecycle();
     void fillIncompleteRowEnabled_roundTripAndCompat();
     void placeholderProperties_roundTrip();
     void dragHandle_canBeSet();
@@ -42,6 +44,8 @@ private slots:
     void keyboardDrag_emitsDetailedSignals();
     void keyboardDrag_reordersWidgets();
     void escapeDuringDrag_restoresOriginalOrder();
+    void dragTakesKeyboardGrab_soEscapeReachesGrid();
+    void keyboardDrag_ghostFollowsPlaceholder();
     void deleteWidget_duringDrag_removesDraggedWidget();
     void setDragEnabled_falseDuringDrag_cancelsDrag();
     void zeroAnimationDuration_reordersDirectly();
@@ -63,6 +67,7 @@ private slots:
     void clear_withSpacerItemCompletes();
     void layout_isQObjectCastable();
     void takeWidget_skipsNonWidgetItems();
+    void widgetCount_ignoresNonWidgetItems();
     void insertWidget_usesWidgetOrderWhenSpacersPresent();
     void removeWidget_usesWidgetOrderWhenSpacersPresent();
     void externalDelete_otherCardDuringDrag_keepsPlaceholderInRange();
@@ -212,6 +217,33 @@ void TestDragGridWidget::dragEnabled_togglesState()
 
     grid.setDragEnabled(false);
     QVERIFY(!grid.dragEnabled());
+}
+
+void TestDragGridWidget::isDragging_tracksDragLifecycle()
+{
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    prepareGrid(&grid, first, second);
+    grid.setDragEnabled(true);
+
+    // 空闲与 Pressed 阶段都不算拖拽：越过阈值进入 Dragging 才对外可见。
+    QVERIFY(!grid.isDragging());
+
+    const QPoint dropPos = second->geometry().center() + QPoint(60, 0);
+    beginMouseDrag(&grid, first->geometry().center(), dropPos);
+    QVERIFY(grid.isDragging());
+
+    sendMouseToGrid(&grid, QEvent::MouseButtonRelease, dropPos, Qt::LeftButton, Qt::NoButton);
+    QCoreApplication::processEvents();
+    QVERIFY(!grid.isDragging());
+
+    // 取消路径同样要回到空闲，否则业务层会一直以为自己处在拖拽中。
+    beginMouseDrag(&grid, second->geometry().center(), first->geometry().center() + QPoint(60, 0));
+    QVERIFY(grid.isDragging());
+    grid.setDragEnabled(false);
+    QCoreApplication::processEvents();
+    QVERIFY(!grid.isDragging());
 }
 
 void TestDragGridWidget::fillIncompleteRowEnabled_roundTripAndCompat()
@@ -451,6 +483,79 @@ void TestDragGridWidget::escapeDuringDrag_restoresOriginalOrder()
                                                        QStringLiteral("third")}));
     QCOMPARE(orderSpy.count(), 0);
     QVERIFY(first->isVisible());
+}
+
+void TestDragGridWidget::dragTakesKeyboardGrab_soEscapeReachesGrid()
+{
+    // 特征测试：拖拽期间网格必须持有键盘抓取。
+    // 拖拽开始时被拖卡片会被隐藏，而 clearFocus() 之后没有任何控件持有焦点，
+    // 按键会投递给窗口而不是网格；eventFilter 也覆盖不到——过滤器只对受管控件
+    // 子树生效，此刻子树里没有焦点控件。
+    // 因此这里把 Esc 投给窗口，而不是 QTest::keyClick(&grid, ...)：后者直接把事件
+    // 塞给网格，会掩盖路由问题。移除 grabKeyboard() 后本用例失败。
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    auto *third = createItem(QStringLiteral("third"));
+    prepareGrid(&grid, first, second, third);
+    grid.setDragEnabled(true);
+
+    QVERIFY(!QWidget::keyboardGrabber());
+
+    beginMouseDrag(&grid, first->geometry().center(), third->geometry().center() + QPoint(60, 0));
+    QCOMPARE(QWidget::keyboardGrabber(), static_cast<QWidget *>(&grid));
+
+    // 走真实路由：把按键投给窗口而不是网格。QWidgetWindow 会把按键交给键盘抓取者；
+    // 没有抓取时（焦点为空）这条事件根本到不了网格——这正是 QTest::keyClick(&grid)
+    // 掩盖掉的差别。
+    QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QCoreApplication::sendEvent(grid.windowHandle(), &escape);
+    QCoreApplication::processEvents();
+
+    // 取消拖拽后抓取必须归还，否则键盘会一直锁在网格上。
+    QVERIFY(!QWidget::keyboardGrabber());
+    QCOMPARE(objectNames(grid.widgets()), QStringList({QStringLiteral("first"),
+                                                       QStringLiteral("second"),
+                                                       QStringLiteral("third")}));
+    QVERIFY(first->isVisible());
+}
+
+void TestDragGridWidget::keyboardDrag_ghostFollowsPlaceholder()
+{
+    // 特征测试：键盘拖拽没有鼠标移动事件驱动镜像，镜像必须跟随占位符；
+    // 修复前镜像停在原格不动，看起来像卡片根本没被拾取。
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    prepareGrid(&grid, first, second);
+    grid.setDragEnabled(true);
+    grid.activateWindow();
+    first->setFocus();
+    QCoreApplication::processEvents();
+
+    QTest::keyClick(&grid, Qt::Key_Space);
+    QCoreApplication::processEvents();
+
+    QCOMPARE(QWidget::keyboardGrabber(), static_cast<QWidget *>(&grid));
+
+    auto *ghost = grid.findChild<QLabel *>(QStringLiteral("GridDragGhost"));
+    auto *placeholder = grid.findChild<QFrame *>(QStringLiteral("GridPlaceholder"));
+    QVERIFY(ghost);
+    QVERIFY(placeholder);
+    QVERIFY(ghost->isVisible());
+    QVERIFY(placeholder->isVisible());
+
+    const QPoint ghostBefore = ghost->geometry().center();
+    QTest::keyClick(&grid, Qt::Key_Right);
+    QCoreApplication::processEvents();
+
+    QVERIFY(ghost->geometry().center() != ghostBefore);
+    // 镜像比单元格大 ghostScale 倍但以占位符为中心，两者中心必须重合。
+    QCOMPARE(ghost->geometry().center(), placeholder->geometry().center());
+
+    QTest::keyClick(&grid, Qt::Key_Escape);
+    QCoreApplication::processEvents();
+    QVERIFY(!QWidget::keyboardGrabber());
 }
 
 void TestDragGridWidget::deleteWidget_duringDrag_removesDraggedWidget()
@@ -892,7 +997,10 @@ void TestDragGridWidget::removeWidget_betweenPressAndMove_doesNotEnterDrag()
 void TestDragGridWidget::destroyDuringDrag_doesNotCrash()
 {
     // 特征测试：拖拽未结束时直接销毁容器，析构路径不得解引用已销毁的内部对象。
-    // 修复前 destroyed 回调在析构期触碰 m_gridLayout（堆状态决定是否段错误）。
+    // 危险来自 ~QWidget 先于 ~QObject 删除子控件：卡片的 destroyed 会投递到本对象，
+    // 而本类成员（含 m_destructing）此时已结束生命周期。防护必须断在接收者一侧；
+    // disconnect(this) 断的是发送者一侧，等于没有防护。
+    // 这条路径是否真的不再进入无法在正常构建里观测，ASan/UBSan 才是判据。
     QScrollArea scrollArea;
     auto *grid = new DragGridWidget(&scrollArea);
     scrollArea.setWidget(grid);
@@ -1077,6 +1185,29 @@ void TestDragGridWidget::layout_isQObjectCastable()
     // 特征测试：布局类必须有 Q_OBJECT，qobject_cast 才能识别派生类型。
     DragGridWidget grid;
     QVERIFY(qobject_cast<YJDragGrid::DragGridLayout *>(grid.layout()) != nullptr);
+}
+
+void TestDragGridWidget::widgetCount_ignoresNonWidgetItems()
+{
+    // 特征测试：count() 数布局项，widgetCount() 只数控件。用 count() 当卡片总数
+    // 拼标签（示例里就是这么写的）在布局含 spacer 时会显示成错的张数。
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    grid.addWidget(first);
+    grid.addWidget(second);
+
+    QCOMPARE(grid.count(), 2);
+    QCOMPARE(grid.widgetCount(), 2);
+
+    grid.layout()->addItem(new QSpacerItem(10, 10));
+    QCOMPARE(grid.count(), 3);
+    QCOMPARE(grid.widgetCount(), 2);
+    QCOMPARE(grid.widgets().size(), 2);
+
+    grid.clear();
+    QCOMPARE(grid.count(), 0);
+    QCOMPARE(grid.widgetCount(), 0);
 }
 
 void TestDragGridWidget::takeWidget_skipsNonWidgetItems()

@@ -93,6 +93,7 @@ grid->addWidget(new MyCardWidget());
 
 - `DragGridWidget(QScrollArea *scrollArea = nullptr, QWidget *parent = nullptr)` — 创建网格容器；传入滚动区域后启用拖拽边缘自动滚动。
 - `void setDragEnabled(bool enable)` — 启用/禁用拖拽重排。
+- `bool isDragging() const` — 当前是否处于拖拽中（鼠标或键盘）；`dragStarted` 槽内已返回 `true`，`dragFinished` / `dragCanceled` 槽内返回 `false`。
 - `void setColumnCount(int count)` — 设置列数。
 - `void setMinimumCellSize(const QSize &size)` — 设置单元格最小尺寸。
 - `void setEqualCellSizeEnabled(bool enable)` — 是否让所有单元格等宽。
@@ -101,7 +102,7 @@ grid->addWidget(new MyCardWidget());
 - `void addWidget(QWidget *widget)` — 追加子控件；`void insertWidget(int index, QWidget *widget)` — 按 `widgets()` 顺序插入子控件，越界索引会收敛到有效范围。
 - `void removeWidget(QWidget *widget)` / `void deleteWidget(QWidget *widget)` / `QWidget *takeWidget(int index)` — 移除子控件（`takeWidget` 的索引按 `widgets()` 顺序）。
 - `void clear()` — 清空并销毁所有子控件。
-- `int count() const` — 布局项数量（含 spacer 等非 widget 项，它们同样占用网格槽位）；`QList<QWidget *> widgets() const` — 当前控件顺序。
+- `int count() const` / `int widgetCount() const` — 布局项数量（含 spacer 等非 widget 项，它们同样占用网格槽位）/ 受管控件数量（只数控件）；`QList<QWidget *> widgets() const` — 当前控件顺序。
 - `void orderChanged()` — 用户通过拖拽改变顺序时发出的信号。
 - `void itemMoved(int from, int to)` — 用户拖拽改变顺序后发出移动前后的索引（按 `widgets()` 顺序）。
 - `void orderUpdated(const QList<QWidget *> &widgets)` — 用户拖拽改变顺序后发出完整顺序。
@@ -167,12 +168,13 @@ grid->setDragHandleProvider([](QWidget *card) -> QWidget * {
 
 YJDragGrid 的定位不是替代 `QGridLayout`，而是补足 Qt Widgets 在“动态卡片网格”场景中的能力：适合仪表盘、配置面板、插件面板、素材管理器等需要添加、删除、拖拽重排少量到中等数量 `QWidget` 卡片的界面。
 
-### v0.4.0（已完成）
+### v0.5.0（当前版本）
 
 - 拖拽生命周期信号：`dragStarted`、`dragPlaceholderChanged`、`dragCanceled`、`dragFinished`，业务层据此同步保存状态、更新按钮和展示提示。
 - 每卡片拖拽手柄：`setDragHandleProvider(...)` 按卡片解析自己的拖拽区域，不再受限于单一全局手柄。
-- 查询与重排 API：`widgetAt(index)`、`indexOf(widget)`、`moveWidget(from, to)`，业务代码不必直接操作 `widgets()` 返回值。
-- 边界测试与文档：覆盖拖拽中删除、禁用、清空、插入控件，以及程序化重排后的信号与生命周期规则。
+- 查询与重排 API：`widgetAt(index)`、`indexOf(widget)`、`widgetCount()`、`moveWidget(from, to)`，业务代码不必直接操作 `widgets()` 返回值。
+- 拖拽期间由网格持有键盘抓取：鼠标拖拽中按 `Escape` 可以正常取消，键盘拖拽的后续按键不会丢失。
+- 边界测试与文档：覆盖拖拽中删除、禁用、清空、插入控件，外部直接销毁受管控件，以及程序化重排后的信号与生命周期规则。
 
 ### 暂不计划
 

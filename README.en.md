@@ -91,6 +91,7 @@ See [docs/api.md](docs/api.md) for the public behavior contract.
 
 - `DragGridWidget(QScrollArea *scrollArea = nullptr, QWidget *parent = nullptr)` — Create the grid container; pass a scroll area to enable edge auto-scroll while dragging.
 - `void setDragEnabled(bool enable)` — Enable or disable drag-and-drop reordering.
+- `bool isDragging() const` — Whether a drag is in progress (mouse or keyboard); already `true` inside a `dragStarted` slot and `false` inside `dragFinished` / `dragCanceled`.
 - `void setColumnCount(int count)` — Set the number of columns.
 - `void setMinimumCellSize(const QSize &size)` — Set the minimum cell size.
 - `void setEqualCellSizeEnabled(bool enable)` — Make all cells the same width.
@@ -99,7 +100,7 @@ See [docs/api.md](docs/api.md) for the public behavior contract.
 - `void addWidget(QWidget *widget)` — Append an item; `void insertWidget(int index, QWidget *widget)` — Insert an item by `widgets()` order, clamping out-of-range indices.
 - `void removeWidget(QWidget *widget)` / `void deleteWidget(QWidget *widget)` / `QWidget *takeWidget(int index)` — Remove items (`takeWidget` indexes by `widgets()` order).
 - `void clear()` — Remove and destroy all items.
-- `int count() const` / `QList<QWidget *> widgets() const` — Query current items; `count()` includes non-widget layout items, which occupy a grid slot as well.
+- `int count() const` / `int widgetCount() const` / `QList<QWidget *> widgets() const` — Query current items; `count()` includes non-widget layout items, which occupy a grid slot as well, while `widgetCount()` counts managed widgets only.
 - `void orderChanged()` — Signal emitted when the user reorders items by dragging.
 - `void itemMoved(int from, int to)` — Signal emitted with the moved item's original and final index.
 - `void orderUpdated(const QList<QWidget *> &widgets)` — Signal emitted with the complete order after a user reorder.
@@ -165,12 +166,13 @@ The provider runs on every press; returning `nullptr` makes that whole card drag
 
 YJDragGrid is not a `QGridLayout` replacement. It fills the gap Qt Widgets leaves for dynamic card grids: dashboards, configuration panels, plugin panels and asset managers that add, remove and reorder a small to medium number of `QWidget` cards.
 
-### Shipped in v0.4.0
+### Shipped in v0.5.0
 
 - Drag lifecycle signals: `dragStarted`, `dragPlaceholderChanged`, `dragCanceled` and `dragFinished`, so business code can persist state, update buttons and show hints.
 - Per-card drag handles: `setDragHandleProvider(...)` resolves a handle per card instead of one global widget.
-- Query and reorder API: `widgetAt(index)`, `indexOf(widget)` and `moveWidget(from, to)`, so callers no longer have to work with the `widgets()` result directly.
-- Boundary tests and documentation: dragging while deleting, disabling, clearing or inserting widgets, plus the signals and lifetime rules of programmatic reordering.
+- Query and reorder API: `widgetAt(index)`, `indexOf(widget)`, `widgetCount()` and `moveWidget(from, to)`, so callers no longer have to work with the `widgets()` result directly.
+- The grid holds the keyboard grab during a drag, so `Escape` cancels a mouse drag and keyboard-drag keystrokes are not lost.
+- Boundary tests and documentation: dragging while deleting, disabling, clearing or inserting widgets, destroying a managed widget externally, plus the signals and lifetime rules of programmatic reordering.
 
 ### Explicitly out of scope
 

@@ -5,7 +5,30 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/spec/v2.0.0.html)。
 
-## [Unreleased]
+## [0.5.0] - 2026-11-30
+
+> 0.4.0 的 tag 与 GitHub Release 此前未创建，本版本是这条线上的首个发布产物，
+> 内容包含 0.4.0 的全部改动。
+
+### Added
+
+- `isDragging()`：查询当前是否处于拖拽中（鼠标与键盘拖拽都算）。`dragStarted` 槽内已为 `true`，`dragFinished` / `dragCanceled` 槽内为 `false`，业务层无需自己维护影子状态。
+- `widgetCount()`：只数受管控件（不含 spacer 等非 widget 项）。`count()` 仍返回布局项数；示例里的「第 N / 共 M 张」标签此前用 `count()` 拼，布局里一旦有 spacer 就会显示成错的张数。
+
+### Changed
+
+- `YJDRAGGRID_INSTALL` 默认值改为 `${YJDRAGGRID_IS_TOP_LEVEL}`：作为子目录被引入时默认不安装，避免宿主执行 `install` 时把本库的头文件与导出文件塞进它的安装树。顶层构建行为不变。
+- `DragGridLayout::setGeometry()` 只在占位槽有效时跳过忽略项（忽略项仍在布局中且占位索引有效）。此前只设 `ignoredWidget` 而不设占位索引会让该项被跳过却无人顶替，视觉槽位比实际项数少一个，行数与不完整行拉伸按多一项计算。
+- 占位索引的「锚点 ↔ 视觉序号」换算收拢为 `visualIndexFromAnchor()`：插入、显式移除、外部销毁三条维护路径此前各自复制了同一段换算与钳位逻辑，改一处漏两处的风险随路径增加而升高，现在共用同一实现。
+- CI 新增 `sanitizers` job：在 Ubuntu + Qt 6.8 下以 `-fsanitize=address,undefined` 构建并运行全部用例。Qt 在 offscreen 平台会保留字体与缓冲区分配，因此只关闭 leak 检测，use-after-free、越界与未定义行为仍作为阻塞项。
+- 版本号提升到 `0.5.0`：新增 `isDragging()` / `widgetCount()` 公共 API，`YJDRAGGRID_INSTALL` 的默认值随构建方式变化，按语义化版本在 0.x 线上提升次版本号。0.4.0 的内容包含在本版本内，共享库方式的类布局与元对象仍有变化，下游需重新编译。
+
+### Fixed
+
+- 析构期 `destroyed` 回调的防护此前是空操作：`disconnect(this)` 断开的是本对象作为**发送者**的连接，接收者一侧一条都没断。受管控件在 `~QWidget` 中销毁（早于 `~QObject` 的连接清理），卡片仍会回调进已结束生命周期的成员，读到过期值就会访问已删除的布局对象。改为按发送者逐条断开（`disconnect(managed, nullptr, this, nullptr)`）。0.4.0 中「析构时断开以容器为接收者的所有连接」一条描述的是预期行为，实现并未生效。
+- 拖拽期间网格不持有键盘抓取：`clearFocus()` 之后没有任何控件持有焦点，被拖卡片又被隐藏，`Escape` / 方向键 / `Enter` 会投递给窗口而不是网格——鼠标拖拽时按 `Escape` 通常取消不掉，键盘拖拽的后续按键也会丢失。现在鼠标与键盘两条路径都调用 `grabKeyboard()`，结束、取消或销毁时归还。原有 Escape 用例用 `QTest::keyClick(&grid, ...)` 直接投递，绕过了真实路由，因此一直没有暴露该缺口。
+- 几何动画在同一目标的重复布局里被反复重启：每次 `setGeometry()` 都 `stop()` + `start()`，缓动进度清零。拖拽过程中的每个布局 pass（占位符移动、视口滚动、容器缩放）都会让卡片从当前位置重新开始挪，看起来永远追不上目标槽位。现在目标矩形与时长都未变时直接跳过重启。
+- 键盘拖拽时拖拽镜像停在原格不动：镜像只在鼠标移动路径（`updateDragFeedback()`）上更新。现在键盘移动占位符时把镜像对齐到占位符中心，镜像不再像一张没被拾取的卡片僵在原位。
 
 ## [0.4.0] - 2026-11-16
 

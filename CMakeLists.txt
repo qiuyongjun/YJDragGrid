@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(YJDragGrid VERSION 0.4.0 LANGUAGES CXX)
+project(YJDragGrid VERSION 0.5.0 LANGUAGES CXX)
 
 set(YJDRAGGRID_IS_TOP_LEVEL OFF)
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
@@ -25,7 +25,9 @@ option(YJDRAGGRID_BUILD_SHARED "Build YJDragGrid as a shared library" OFF)
 option(YJDRAGGRID_BUILD_EXAMPLES "Build YJDragGrid example applications" ${YJDRAGGRID_DEFAULT_BUILD_EXAMPLES})
 option(YJDRAGGRID_BUILD_DEMO "Compatibility alias for YJDRAGGRID_BUILD_EXAMPLES" ${YJDRAGGRID_BUILD_EXAMPLES})
 option(YJDRAGGRID_BUILD_TESTS "Build YJDragGrid tests" ${YJDRAGGRID_IS_TOP_LEVEL})
-option(YJDRAGGRID_INSTALL "Install YJDragGrid targets and headers" ON)
+# 作为子目录被宿主工程引入时默认不安装：否则宿主执行 install 会把本库的头文件与
+# 导出文件一并塞进它的安装树，而宿主通常并不想分发这个依赖。顶层构建仍默认安装。
+option(YJDRAGGRID_INSTALL "Install YJDragGrid targets and headers" ${YJDRAGGRID_IS_TOP_LEVEL})
 option(YJDRAGGRID_INSTALL_EXAMPLES "Install YJDragGrid example applications" OFF)
 option(YJDRAGGRID_ENABLE_WARNINGS "Enable GCC/Clang warnings for YJDragGrid targets" ON)
 option(YJDRAGGRID_WARNINGS_AS_ERRORS "Treat GCC/Clang warnings as errors" OFF)

@@ -7,6 +7,7 @@
 #include <QAbstractSlider>
 #include <QApplication>
 #include <QChildEvent>
+#include <QColor>
 #include <QComboBox>
 #include <QFrame>
 #include <QGraphicsDropShadowEffect>
@@ -17,6 +18,8 @@
 #include <QMargins>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPalette>
+#include <QPixmap>
 #include <QPropertyAnimation>
 #include <QResizeEvent>
 #include <QScrollBar>
@@ -114,13 +117,16 @@ DragGridWidget::DragGridWidget(QScrollArea *scrollArea, QWidget *parent)
 
 DragGridWidget::~DragGridWidget()
 {
-    // 基类析构会按创建顺序销毁子控件：网格布局、定时器等先于卡片死亡，而卡片
-    // 的 destroyed 处理器仍会被触发。此时本类成员（含 m_destructing 本身）已经
-    // 结束生命周期，读它属于未定义行为。
-    // 在析构体内断开所有以本对象为接收者的连接，让回调根本不进入：既覆盖卡片的
-    // destroyed，也覆盖定时器的 timeout。m_destructing 保留为兜底标记。
+    // QWidget 的析构会在 ~QObject 的连接清理之前删除子控件（~QWidget 内部调用
+    // deleteChildren()），受管控件的 destroyed 仍会投递到本对象；而此刻本类成员
+    //（含 m_destructing 本身）已经结束生命周期，读它属于未定义行为。
+    // 必须从"接收者"一侧断开：disconnect(this) 断开的是本对象作为发送者的连接，
+    // 对 destroyed 回调完全无效——那样写等于没有防护。这里逐条按发送者断开。
     m_destructing = true;
-    disconnect(this);
+    for (QWidget *managed : m_gridLayout->widgets()) {
+        disconnect(managed, nullptr, this, nullptr);
+    }
+    disconnect(m_scrollTimer, nullptr, this, nullptr);
 }
 
 void DragGridWidget::addWidget(QWidget *widget)
@@ -306,6 +312,12 @@ int DragGridWidget::count() const
     return m_gridLayout->count();
 }
 
+int DragGridWidget::widgetCount() const
+{
+    // 只数控件项：布局里可能有调用方加入的 spacer，count() 会把它算进去。
+    return m_gridLayout->widgets().size();
+}
+
 QList<QWidget *> DragGridWidget::widgets() const
 {
     return m_gridLayout->widgets();
@@ -412,6 +424,12 @@ void DragGridWidget::setDragEnabled(bool enable)
 bool DragGridWidget::dragEnabled() const
 {
     return m_dragEnable;
+}
+
+bool DragGridWidget::isDragging() const
+{
+    // 只有 Dragging 才算拖拽：Pressed 只是按下尚未越过阈值，对外仍视为空闲。
+    return m_dragState == DragState::Dragging;
 }
 
 int DragGridWidget::dragThreshold() const
@@ -887,7 +905,7 @@ int DragGridWidget::indexOfWidget(const QWidget *widget) const
     return m_gridLayout->indexOf(widget);
 }
 
-bool DragGridWidget::startDragOperation(QWidget *widget, const QPoint &offset, bool grabMouse)
+bool DragGridWidget::startDragOperation(QWidget *widget, const QPoint &offset, bool mouseDrag)
 {
     if (!widget) {
         return false;
@@ -913,6 +931,13 @@ bool DragGridWidget::startDragOperation(QWidget *widget, const QPoint &offset, b
     }
     widget->hide();
 
+    // 键盘也必须由网格接管：clearFocus() 之后没有任何控件持有焦点，被拖卡片又
+    // 被隐藏，Escape / 方向键 / Enter 会投递给窗口而不是网格。鼠标拖拽同样受影响
+    // ——按下卡片不会转移焦点，用户按住鼠标拖起来后按 Escape 通常取消不掉。
+    // 用 grabKeyboard() 而不是 setFocus()：后者会触发 QScrollArea 的焦点滚动，
+    // 正是上面 clearFocus() 要规避的那个问题。
+    QWidget::grabKeyboard();
+
     m_gridLayout->setIgnoredWidget(widget);
     m_gridLayout->setPlaceholderIndex(originalIndex);
     m_gridLayout->activate();
@@ -924,7 +949,7 @@ bool DragGridWidget::startDragOperation(QWidget *widget, const QPoint &offset, b
         m_placeholderPulseAnimation->start();
     }
 
-    if (grabMouse) {
+    if (mouseDrag) {
         // 边缘自动滚动依赖真实鼠标位置，只在鼠标拖拽（已抓取鼠标）时启动定时器；
         // 键盘拖拽的视口滚动由 ensurePlaceholderVisible() 负责。
         QWidget::grabMouse();
@@ -1047,6 +1072,13 @@ void DragGridWidget::movePlaceholderByKey(int key)
         applyPlaceholderIndex(next);
         m_gridLayout->activate();
         updatePlaceholder();
+        // 键盘拖拽没有鼠标移动事件驱动镜像：把它对齐到占位符中心，否则镜像会
+        // 僵在原格不动，看起来像卡片根本没被拾取。鼠标拖拽的镜像由
+        // updateDragFeedback() 跟随光标，两条路径各有一个驱动源。
+        const QRect placeholderRect = m_gridLayout->placeholderRectAt(next);
+        if (placeholderRect.isValid()) {
+            updateDragGhostPosition(placeholderRect.center());
+        }
         ensurePlaceholderVisible();
     }
 }
@@ -1066,6 +1098,9 @@ void DragGridWidget::cleanupDragUi()
 
     if (mouseGrabber() == this) {
         releaseMouse();
+    }
+    if (keyboardGrabber() == this) {
+        releaseKeyboard();
     }
 
     m_dragState = DragState::Idle;

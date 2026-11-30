@@ -1,3 +1,5 @@
+#include <QPointer>
+#include <QPropertyAnimation>
 #include <QSpacerItem>
 #include <QTest>
 #include <QWidget>
@@ -29,6 +31,7 @@ private slots:
     void targetIndexAt_allowsAppendAfterLastCell();
     void placeholderIndex_boundsAreRespected();
     void ignoredWidget_isSkippedInLayoutGeometry();
+    void ignoredWidget_withoutPlaceholderKeepsGeometry();
     void placeholderIndex_withoutIgnoredWidgetDoesNotReserveSlot();
     void spacerItem_occupiesSameSlotInIdleAndDragStates();
     void placeholderRect_usesStretchedIncompleteRow();
@@ -42,6 +45,7 @@ private slots:
     void minimumCellSize_reflectsRuntimeWidgetMinimumSize();
     void minimumSize_widthCoversOccupiedColumns();
     void equalCellSize_disabledKeepsMinimumCellWidth();
+    void repeatedLayoutWithSameTarget_keepsAnimationProgress();
     void emptyLayout_prefersEmptyStateHeight();
 };
 
@@ -362,14 +366,17 @@ void TestDragGridLayout::ignoredWidget_isSkippedInLayoutGeometry()
     layout->setColumnCount(2);
     layout->setMinimumCellSize(QSize(100, 100));
     layout->setSpacing(0);
+    layout->setContentsMargins(0, 0, 0, 0);
     container.setLayout(layout);
-    container.setGeometry(0, 0, 200, 100);
-    container.setMinimumSize(200, 100);
+    container.setGeometry(0, 0, 200, 200);
+    container.setMinimumSize(200, 200);
 
     auto *w1 = new QWidget;
     auto *w2 = new QWidget;
+    auto *w3 = new QWidget;
     layout->addWidget(w1);
     layout->addWidget(w2);
+    layout->addWidget(w3);
 
     layout->activate();
 
@@ -377,11 +384,49 @@ void TestDragGridLayout::ignoredWidget_isSkippedInLayoutGeometry()
     const QPoint w1Pos = w1->geometry().topLeft();
     QCOMPARE(w2->geometry().topLeft(), w1Pos + QPoint(100, 0));
 
-    // 将 w1 设为被忽略项，布局应跳过它，w2 应占据第一个位置
+    // 忽略项要与占位索引配对才生效：槽位被占位符顶替，w2 才顶上第一个位置。
+    // 只设 ignoredWidget 而不设占位索引不跳过该项（见
+    // ignoredWidget_withoutPlaceholderKeepsGeometry）。
     layout->setIgnoredWidget(w1);
+    layout->setPlaceholderIndex(2);
     layout->activate();
 
     QCOMPARE(w2->geometry().topLeft(), w1Pos);
+    QCOMPARE(w3->geometry().topLeft(), w1Pos + QPoint(100, 0));
+    QCOMPARE(layout->placeholderRectAt(2), QRect(w1Pos + QPoint(0, 100), QSize(100, 100)));
+
+    layout->setIgnoredWidget(nullptr);
+    layout->setPlaceholderIndex(-1);
+    clearLayout(layout);
+}
+
+void TestDragGridLayout::ignoredWidget_withoutPlaceholderKeepsGeometry()
+{
+    // 特征测试：只设 ignoredWidget、没有占位索引时布局不得跳过该项。
+    // 缺一项的"忽略"状态没有占位槽顶替，视觉槽位会比实际项数少一个，
+    // 行数与不完整行拉伸都按多一项计算——卡片会挤进前一格并被压窄。
+    QWidget container;
+    auto *layout = new DragGridLayout(&container);
+    layout->setColumnCount(4);
+    layout->setMinimumCellSize(QSize(100, 100));
+    layout->setSpacing(0);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setFillIncompleteRowEnabled(true);
+    container.setLayout(layout);
+    container.setGeometry(0, 0, 400, 100);
+
+    addItems(layout, 4);
+    layout->activate();
+    const QRect firstRect = layout->itemAt(0)->widget()->geometry();
+    QCOMPARE(firstRect, QRect(0, 0, 100, 100));
+    QCOMPARE(layout->itemAt(3)->widget()->geometry(), QRect(300, 0, 100, 100));
+
+    layout->setIgnoredWidget(layout->itemAt(0)->widget());
+    layout->activate();
+
+    // 没有占位索引：所有项仍在原位，不得出现整体左移。
+    QCOMPARE(layout->itemAt(0)->widget()->geometry(), firstRect);
+    QCOMPARE(layout->itemAt(3)->widget()->geometry(), QRect(300, 0, 100, 100));
 
     layout->setIgnoredWidget(nullptr);
     clearLayout(layout);
@@ -809,6 +854,54 @@ void TestDragGridLayout::equalCellSize_disabledKeepsMinimumCellWidth()
 
     QCOMPARE(layout->itemAt(0)->widget()->geometry(), QRect(0, 0, 100, 100));
     QCOMPARE(layout->itemAt(1)->widget()->geometry(), QRect(100, 0, 100, 100));
+
+    clearLayout(layout);
+}
+
+void TestDragGridLayout::repeatedLayoutWithSameTarget_keepsAnimationProgress()
+{
+    // 特征测试：同一目标的重复布局不得重启几何动画。
+    // 修复前每次 setGeometry 都 stop()+start()，缓动进度被清零；拖拽中每个布局
+    // pass（占位符移动、视口滚动）都会让卡片从当前位置重新开始挪，永远追不上目标槽位。
+    QWidget container;
+    auto *layout = new DragGridLayout(&container);
+    layout->setColumnCount(2);
+    layout->setMinimumCellSize(QSize(100, 100));
+    layout->setSpacing(0);
+    layout->setContentsMargins(0, 0, 0, 0);
+    // 时长取足够长：下面的等待必须严格短于动画时长，否则动画结束后
+    // setWidgetGeometryAnimated() 会 deleteLater() 掉它，指针随即悬垂。
+    layout->setAnimationDuration(2000);
+    container.setLayout(layout);
+    container.resize(300, 200);
+    container.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&container));
+
+    auto *card = createLayoutItem();
+    layout->addWidget(card);
+    // 重新设置父控件会让原本是顶层窗口的控件保持隐藏，而动画只对可见控件生效。
+    card->show();
+    layout->activate(); // 首次布局直接定位，不启动动画
+
+    // 改变可用宽度，让目标几何真的变化，从而启动一次动画。
+    container.resize(400, 200);
+    layout->activate();
+
+    QPointer<QPropertyAnimation> animation = card->findChild<QPropertyAnimation *>();
+    QVERIFY(animation);
+    QCOMPARE(animation->state(), QAbstractAnimation::Running);
+
+    QTest::qWait(200);
+    QVERIFY(animation);
+    const int progressBefore = animation->currentTime();
+    QVERIFY(progressBefore > 0);
+
+    // 同一目标的重复布局：动画必须继续推进，而不是退回起点。
+    layout->invalidate();
+    layout->activate();
+    QTest::qWait(60);
+    QVERIFY(animation);
+    QVERIFY(animation->currentTime() > progressBefore);
 
     clearLayout(layout);
 }
