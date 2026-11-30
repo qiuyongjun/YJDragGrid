@@ -102,7 +102,7 @@ grid->setColumnCount(4);
 grid->addWidget(new MyCardWidget());
 ```
 
-为兼容旧项目，仍保留 `DragGrid` 目标别名和 `<DragGridWidget.h>` 旧 include 路径。
+为兼容旧项目，仍保留 `DragGrid` 目标别名和 `<DragGridWidget.h>` / `<DragGridLayout.h>` 旧 include 路径。后两者已标记弃用（包含时打印提示），将在 1.0 移除；新代码请使用 `YJDragGrid::YJDragGrid` 与 `<YJDragGrid/DragGridWidget.h>`。
 
 ### 主要 API
 

@@ -100,7 +100,7 @@ grid->setColumnCount(4);
 grid->addWidget(new MyCardWidget());
 ```
 
-The legacy `DragGrid` target and `<DragGridWidget.h>` include path are kept as compatibility aliases.
+The legacy `DragGrid` target and the `<DragGridWidget.h>` / `<DragGridLayout.h>` include paths are kept as compatibility aliases. The two headers are deprecated (compiling a file that includes one prints a notice) and will be removed in 1.0; new code should use `YJDragGrid::YJDragGrid` and `<YJDragGrid/DragGridWidget.h>`.
 
 ### API Overview
 

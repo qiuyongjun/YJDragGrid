@@ -18,6 +18,10 @@
 - 新增 `CMakePresets.json`（`debug` / `release` / `vs2022` / `sanitizers`）：Qt 路径从 `QTDIR` 读取，不必在仓库里写死本机路径；README 构建段改为 presets 优先，手工命令保留。
 - `docs/release.md` 的发布清单增加「确认 tag 指向的提交已通过 CI」一步：0.5.0 之前的发布断层，缺的正是这道检查。
 
+### Deprecated
+
+- `<DragGridWidget.h>` 与 `<DragGridLayout.h>` 两个兼容头标记弃用：它们用 `using` 把符号注入全局命名空间，新代码应当用 `<YJDragGrid/...>` 的命名空间路径。包含时打印提示而不是发 `[[deprecated]]` 警告——后者在 `-Werror` 下会直接打断仍在用旧路径的项目，而迁移窗口期内应当只是提醒。1.0 删除。
+
 ## [0.5.0] - 2026-11-30
 
 > 0.4.0 的 tag 与 GitHub Release 此前未创建，本版本是这条线上的首个发布产物，
