@@ -20,6 +20,7 @@
 - 安装规则补装 `LICENSE` 与 `README.md` 到 `share/YJDragGrid`：安装树此前不含许可证全文，不满足 MIT 对分发的要求，vcpkg/Conan 端口也无从取用。
 - 安装产物 consumer 增加 `scrollArea()` 断言：新增访问器在安装后的链接路径上也要被验证一次。
 - README 新增「快速接入」并前置到构建说明之前（`FetchContent` 片段、三步最小接入、五条接入注意），「作为库使用」只保留弃用说明：原结构把接入步骤排在"如何构建本库"之后，对只是想用一下的读者是多余的一跳。
+- README 进一步压缩为上手页：拖拽手柄、键盘、外观、完整 API、构建/安装与适用场景移入 `docs/guide.md`（英文对应 `docs/guide.en.md`），首屏只保留快速接入与验收清单。
 - 作为子目录引入时跟随宿主已选定的 Qt 主版本：判据是宿主是否已经建出 `Qt5::Widgets` / `Qt6::Widgets`，只有宿主完全没表态时才自己挑最新的。此前无条件 `find_package(QT NAMES Qt6 Qt5)` 会在宿主用 Qt5、机器又装了 Qt6 时把本库链到 `Qt6::Widgets`，两套 Qt 进同一个可执行文件：Windows 上是重复符号，Linux 上是两套运行时互相顶替符号，报错都不指向真正的原因。用目标而不是 `QT_VERSION_MAJOR` 作判据，是因为直接写 `find_package(Qt5 ...)` 的宿主不会定义该变量，但一定会留下目标。
 - CI 的 `warnings`（GCC/Clang `-Werror`）job 转为阻塞项：run 46362207074 上 `Build with -Werror` 已为 success，原先"等 runner 编译器稳定"的条件满足。非阻塞的 `-Werror` 只是记录告警，拦不住新告警合入；`CONTRIBUTING.md` 的说法同步改为"CI 会阻塞"。
 - 配置类 setter 在钳位后取值未变化时提前返回，跳过无谓的 `updateGeometry()` 与占位符重算。`setDragEnabled()` 例外：它保留原有清理路径，重复调用仍会复位 Pressed 状态，避免在收紧判重时顺带改掉既有行为。
