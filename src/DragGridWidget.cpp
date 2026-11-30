@@ -75,7 +75,7 @@ DragGridWidget::DragGridWidget(QWidget *parent)
     setLayout(m_gridLayout);
 
     // 用 QFrame 承载占位符：它自带 frame 绘制路径，未提供 QSS 时也能看见落点；
-    // 调用方仍可通过 #GridPlaceholder 样式表完全覆盖默认外观。
+    // 调用方仍可通过 #GridPlaceholder 样式表覆盖默认外观；半透明背景色会叠加在内置填充上。
     auto *placeholder = new QFrame(this);
     placeholder->setObjectName("GridPlaceholder");
     placeholder->setFrameShape(QFrame::StyledPanel);

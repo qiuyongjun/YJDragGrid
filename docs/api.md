@@ -102,7 +102,7 @@ A completed drag emits, in this order:
 ## Appearance
 
 - The placeholder is a `QFrame` with object name `GridPlaceholder`. It ships a default appearance (highlight-tinted translucent fill plus a panel frame), so drag feedback is visible without any stylesheet.
-- Any `#GridPlaceholder` rule in a stylesheet replaces the default look. A semi-transparent `background-color` is painted over the built-in fill, so use an opaque color when the exact tone matters.
+- Any `#GridPlaceholder` rule in a stylesheet overrides the default background and frame. A semi-transparent `background-color` is painted over the built-in fill, so use an opaque color when the exact tone matters.
 - The empty-state label uses object name `GridEmptyState`; the drag ghost uses `GridDragGhost`.
 - The drag ghost reproduces the source card at `ghostScale` and preserves the source device pixel ratio, so it stays sharp and correctly sized on high-DPI screens.
 - `placeholderOpacity` is clamped to the range `0.0`–`1.0` and is also the base value for the pulse. `placeholderPulseDuration` controls the pulse animation; `0` disables it, switching back to a positive value while the placeholder is visible restarts it immediately, and stopping the pulse restores `placeholderOpacity`.
