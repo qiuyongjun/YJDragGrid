@@ -33,7 +33,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # tag 名与 CMake 版本是两个独立来源：资产名取自 tag，安装包自报的版本与
       # find_package 兼容性取自 PROJECT_VERSION。两者错位时发出去的是"文件名
@@ -136,7 +136,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Download package artifacts
         uses: actions/download-artifact@v4
