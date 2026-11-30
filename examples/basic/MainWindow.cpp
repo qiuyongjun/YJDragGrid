@@ -17,7 +17,9 @@ MainWindow::MainWindow(QWidget *parent)
 {
     ui->setupUi(this);
 
-    m_customDraggableGrid = new DragGridWidget(ui->scrollArea_2, this);
+    // 只传 parent：网格加进 scrollArea_2 内部布局后，边缘自动滚动会自己沿父级链
+    // 找到那个滚动区域。需要指向别的滚动区时用 setScrollArea()。
+    m_customDraggableGrid = new DragGridWidget(this);
     m_customDraggableGrid->setEmptyText(QStringLiteral("暂无卡片，点击“添加卡片”开始演示"));
     connect(m_customDraggableGrid, &DragGridWidget::orderChanged, this, &MainWindow::slot_orderChanged);
     ui->gridLayout->addWidget(m_customDraggableGrid);

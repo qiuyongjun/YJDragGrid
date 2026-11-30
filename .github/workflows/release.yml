@@ -35,6 +35,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # tag 名与 CMake 版本是两个独立来源：资产名取自 tag，安装包自报的版本与
+      # find_package 兼容性取自 PROJECT_VERSION。两者错位时发出去的是"文件名
+      # 0.6.0、内容 0.5.0"的包，下游按版本号解析会静默拿到错误的兼容性。
+      - name: Verify tag matches project version
+        shell: bash
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          PROJECT_VERSION="$(sed -n 's/^project(YJDragGrid VERSION \([0-9][0-9.]*\).*/\1/p' CMakeLists.txt)"
+          if [ "$TAG_VERSION" != "$PROJECT_VERSION" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match project version '${PROJECT_VERSION}' in CMakeLists.txt"
+            exit 1
+          fi
+
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:

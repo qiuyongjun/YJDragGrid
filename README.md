@@ -24,6 +24,80 @@ Qt Widgets 的拖拽卡片网格：鼠标和键盘都能重排，边界情况下
 
 ![拖拽重排效果预览](docs/preview.gif)
 
+## 快速接入
+
+给一个已存在的 Qt Widgets 工程加拖拽网格，三步。
+
+**1. 引入依赖**
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(YJDragGrid
+    GIT_REPOSITORY https://github.com/qiuyongjun/YJDragGrid.git
+    GIT_TAG v0.5.0)          # 固定 tag，不要跟 master
+FetchContent_MakeAvailable(YJDragGrid)
+
+target_link_libraries(YourApp PRIVATE YJDragGrid::YJDragGrid)
+```
+
+> 本文按当前开发线描述构造函数（`DragGridWidget(QWidget *parent)`）。0.5.x 仍是 `DragGridWidget(QScrollArea *, QWidget *)`；钉住旧 tag 时以该 tag 内的文档为准。
+
+**2. 在界面里放一个网格**
+
+```cpp
+#include <YJDragGrid/DragGridWidget.h>
+
+auto *grid = new YJDragGrid::DragGridWidget(parent);  // Designer 提升控件也是这个签名
+grid->setColumnCount(4);
+grid->setMinimumCellSize(QSize(220, 160));            // 默认 400×300，窄窗口只会排出一列
+grid->setDragEnabled(true);                           // 拖拽默认关闭
+grid->addWidget(new MyCardWidget);
+containerLayout->addWidget(grid);
+```
+
+**3. 保存顺序**
+
+```cpp
+connect(grid, &YJDragGrid::DragGridWidget::orderUpdated, this,
+        [](const QList<QWidget *> &order) { /* 遍历 order 落库 */ });
+```
+
+### 三种引入方式
+
+**FetchContent / add_subdirectory**（源码工程，推荐）
+
+```cmake
+add_subdirectory(path/to/YJDragGrid)
+target_link_libraries(YourApp PRIVATE YJDragGrid::YJDragGrid)
+```
+
+作为子目录引入时，示例、测试与安装规则默认关闭（`YJDRAGGRID_INSTALL` 跟随是否为顶层工程），不会污染宿主的安装树。Qt 主版本跟随宿主：宿主已经 `find_package` 过 Qt5 或 Qt6 时本库沿用同一主版本，不会在同时装了两套 Qt 的机器上悄悄改链另一套。
+
+**安装后 find_package**（多项目或 CI 缓存）
+
+```bash
+cmake -S . -B build -DYJDRAGGRID_BUILD_EXAMPLES=OFF -DYJDRAGGRID_BUILD_TESTS=OFF
+cmake --build build --config Release
+cmake --install build --prefix /path/to/install
+```
+
+```cmake
+find_package(YJDragGrid 0.6 CONFIG REQUIRED)
+target_link_libraries(YourApp PRIVATE YJDragGrid::YJDragGrid)
+```
+
+0.x 期间包版本按「同一次版本才兼容」校验：`find_package(YJDragGrid 0.4)` 不会接受 0.5，因为次版本可能改公共 API。1.0 之后恢复按主版本兼容。
+
+**直接拷 `include/` 与 `src/`**（不推荐）：需要自己打开 `CMAKE_AUTOMOC`，并自行定义 `YJDRAGGRID_STATIC`，否则 Windows 上符号会按 dllimport 解析而链接失败。
+
+### 接入注意
+
+- **拖拽默认关闭**，必须显式 `setDragEnabled(true)`。
+- **自动滚动不需要传滚动区域**：网格放进 `QScrollArea`（直接放或放在其中的布局里都行），拖拽开始时沿父级链解析最近的 `QScrollArea`。要指向别的滚动区用 `setScrollArea()`；`setScrollArea(nullptr)` 表示主动关闭，此后不再自动解析。
+- **默认单元格是 400×300、默认 4 列**：窄窗口里会只排出一列或撑出横向滚动，先按卡片实际尺寸调 `setMinimumCellSize()`。
+- **卡片总数用 `widgetCount()`**，不要用 `count()`：布局里存在 spacer 等非 widget 项时后者偏大。
+- **`Space` 会被网格优先接管**：卡片内按钮获得焦点时按空格开始键盘拖拽而不是点击按钮；输入框、下拉框、滑块与滚动区域内的空格不受影响。
+
 ## 环境要求
 
 - Qt 5.15+ 或 Qt 6.x
@@ -71,44 +145,16 @@ ctest --test-dir build --output-on-failure
 
 ### 作为库使用
 
-直接从源码引入：
-
-```cmake
-add_subdirectory(path/to/YJDragGrid)
-target_link_libraries(YourApp PRIVATE YJDragGrid::YJDragGrid)
-```
-
-也可以安装后通过 CMake package 使用：
-
-```bash
-cmake -S . -B build -DYJDRAGGRID_BUILD_EXAMPLES=OFF
-cmake --build build --config Release
-cmake --install build --prefix /path/to/install
-```
-
-```cmake
-find_package(YJDragGrid CONFIG REQUIRED)
-target_link_libraries(YourApp PRIVATE YJDragGrid::YJDragGrid)
-```
-
-然后在代码中：
-
-```cpp
-#include <YJDragGrid/DragGridWidget.h>
-
-auto *grid = new YJDragGrid::DragGridWidget(scrollArea, parent);
-grid->setDragEnabled(true);
-grid->setColumnCount(4);
-grid->addWidget(new MyCardWidget());
-```
+三种引入方式与最小接入代码见上文 [快速接入](#快速接入)；本节的命令只用于构建、测试本库自身。
 
 为兼容旧项目，仍保留 `DragGrid` 目标别名和 `<DragGridWidget.h>` / `<DragGridLayout.h>` 旧 include 路径。后两者已标记弃用（包含时打印提示），将在 1.0 移除；新代码请使用 `YJDragGrid::YJDragGrid` 与 `<YJDragGrid/DragGridWidget.h>`。
 
-### 主要 API
+## 主要 API
 
 公共行为契约见 [docs/api.md](docs/api.md)。
 
-- `DragGridWidget(QScrollArea *scrollArea = nullptr, QWidget *parent = nullptr)` — 创建网格容器；传入滚动区域后启用拖拽边缘自动滚动。
+- `DragGridWidget(QWidget *parent = nullptr)` — 创建网格容器。Designer 提升控件只能传 `parent`，因此边缘自动滚动的滚动区域在拖拽开始时沿父级链解析。
+- `QScrollArea *scrollArea() const` / `void setScrollArea(QScrollArea *)` — 返回/指定生效的滚动区域；`setScrollArea(nullptr)` 主动关闭自动滚动并停止父级链解析。
 - `void setDragEnabled(bool enable)` — 启用/禁用拖拽重排。
 - `bool isDragging() const` — 当前是否处于拖拽中（鼠标或键盘）；`dragStarted` 槽内已返回 `true`，`dragFinished` / `dragCanceled` 槽内返回 `false`。
 - `void setColumnCount(int count)` — 设置列数。
@@ -192,7 +238,7 @@ YJDragGrid 不替代 `QGridLayout`，补的是 Qt Widgets 在动态卡片网格�
 | 上万条数据、需要虚拟化 | `QListView` / `QTableView` + 自定义 delegate |
 | 跨行跨列、瀑布流、QML 界面 | 不在当前范围 |
 
-### v0.5.0（当前版本）
+### v0.5.0（最新发布）
 
 - 拖拽生命周期信号：`dragStarted`、`dragPlaceholderChanged`、`dragCanceled`、`dragFinished`，业务层据此同步保存状态、更新按钮和展示提示。
 - 每卡片拖拽手柄：`setDragHandleProvider(...)` 按卡片解析自己的拖拽区域，不再受限于单一全局手柄。

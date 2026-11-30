@@ -9,10 +9,19 @@
 
 ### Added
 
+- `scrollArea()` / `setScrollArea()`：显式指定边缘自动滚动所用的滚动区域，或在传入 `nullptr` 时主动关闭它。未显式设置时按父级链解析最近的 `QScrollArea`，因此把网格放进滚动区即可，不必再用构造函数注入。解析发生在拖拽开始时而不是构造时——常见接入顺序是先 `new` 网格再交给滚动区布局，构造那一刻父级链还不完整。
 - 全部 16 个 `Q_PROPERTY` 补齐 `NOTIFY` 信号：此前只有 READ / WRITE，属性系统只能写不能观察，Designer、QML 绑定与依赖变更通知的宿主都收不到变化。信号携带钳位后实际生效的取值，重复设置同一值不再发出；`compactWhenSparseEnabled` 与 `fillIncompleteRowEnabled` 读同一个标志，两个通知成对发出。
+- 回归测试覆盖滚动区域的解析规则：无祖先时为 `nullptr`、中间隔一层普通容器仍可解析、`setScrollArea()` 优先于父级链、`setScrollArea(nullptr)` 不再回落到父级链。
 
 ### Changed
 
+- **破坏性：构造函数改为 `DragGridWidget(QWidget *parent = nullptr)`。** 原签名 `(QScrollArea *, QWidget *)` 让 Qt Designer 提升控件无法编译——`ui_*.h` 生成的是 `new DragGridWidget(parentWidget)`，`QWidget *` 不能隐式转换为 `QScrollArea *`，而 README 又声称属性可直接用于 Designer。迁移：`new DragGridWidget(scrollArea, parent)` → `new DragGridWidget(parent)`（网格位于该滚动区内时行为不变，自动滚动会自行解析），需要指向别的滚动区时再 `setScrollArea()`。旧签名没有保留兼容重载：`DragGridWidget(nullptr)` 会在两个单参重载之间产生歧义，而只保留单参 `QScrollArea *` 重载又会让 `new DragGridWidget(scrollArea)` 静默降级成"没有自动滚动"，两种保法都比一次编译错误更难查。按语义化版本，本项要求下一次发布提升次版本号（0.6.0）。
+- 包版本兼容级别按主版本分流：0.x 用 `SameMinorVersion`，1.0 起回到 `SameMajorVersion`。此前 `find_package(YJDragGrid 0.4)` 会接受 0.5，而 0.4 → 0.5 改过类布局与 `insertWidget()` 索引语义，等于让调用方静默拿到不兼容版本。
+- 安装规则补装 `LICENSE` 与 `README.md` 到 `share/YJDragGrid`：安装树此前不含许可证全文，不满足 MIT 对分发的要求，vcpkg/Conan 端口也无从取用。
+- 安装产物 consumer 增加 `scrollArea()` 断言：新增访问器在安装后的链接路径上也要被验证一次。
+- README 新增「快速接入」并前置到构建说明之前（`FetchContent` 片段、三步最小接入、五条接入注意），「作为库使用」只保留弃用说明：原结构把接入步骤排在"如何构建本库"之后，对只是想用一下的读者是多余的一跳。
+- 作为子目录引入时跟随宿主已选定的 Qt 主版本：判据是宿主是否已经建出 `Qt5::Widgets` / `Qt6::Widgets`，只有宿主完全没表态时才自己挑最新的。此前无条件 `find_package(QT NAMES Qt6 Qt5)` 会在宿主用 Qt5、机器又装了 Qt6 时把本库链到 `Qt6::Widgets`，两套 Qt 进同一个可执行文件：Windows 上是重复符号，Linux 上是两套运行时互相顶替符号，报错都不指向真正的原因。用目标而不是 `QT_VERSION_MAJOR` 作判据，是因为直接写 `find_package(Qt5 ...)` 的宿主不会定义该变量，但一定会留下目标。
+- CI 的 `warnings`（GCC/Clang `-Werror`）job 转为阻塞项：run 46362207074 上 `Build with -Werror` 已为 success，原先"等 runner 编译器稳定"的条件满足。非阻塞的 `-Werror` 只是记录告警，拦不住新告警合入；`CONTRIBUTING.md` 的说法同步改为"CI 会阻塞"。
 - 配置类 setter 在钳位后取值未变化时提前返回，跳过无谓的 `updateGeometry()` 与占位符重算。`setDragEnabled()` 例外：它保留原有清理路径，重复调用仍会复位 Pressed 状态，避免在收紧判重时顺带改掉既有行为。
 - README 首屏改为按「边界情况是否收干净」定位，并补一张与 `QGridLayout` / `QListView` 的选择对照表：此前的首屏卖点（拖拽重排、自动滚动、可配置列数）是同类组件的标配，没有回答「为什么选这个库」。
 - 新增 `CMakePresets.json`（`debug` / `release` / `vs2022` / `sanitizers`）：Qt 路径从 `QTDIR` 读取，不必在仓库里写死本机路径；README 构建段改为 presets 优先，手工命令保留。

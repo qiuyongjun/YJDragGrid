@@ -44,7 +44,7 @@ This document describes the public behavior of `YJDragGrid::DragGridWidget` and 
 - Canceling a drag (`Escape`, `setDragEnabled(false)`, or removing the dragged widget) never reorders the cards; additions or removals made through the API during the drag are preserved.
 - Starting a drag never scrolls the viewport: if the dragged widget holds focus, focus is cleared before it is hidden, so Qt's focus-driven scroll-to-widget does not jump the content.
 - The placeholder follows layout changes during a drag: resizing the container or changing `columnCount`, `minimumCellSize`, `equalCellSizeEnabled` or `fillIncompleteRowEnabled` recomputes its geometry immediately, and inserting or removing other widgets keeps it anchored to the same card boundary.
-- Edge auto-scroll requires a `QScrollArea` supplied to the constructor; without one the grid still reorders but never scrolls. It runs only during mouse drags and tracks the real cursor position (`QCursor::pos()`), so it keeps scrolling while the mouse rests at the viewport edge; the step speed saturates at `autoScrollMaxSpeed`. The configured `autoScrollMargin` is capped at half the smaller viewport dimension, so opposite edge zones cannot overlap. Keyboard drags scroll the viewport through placeholder visibility (`ensurePlaceholderVisible`).
+- Edge auto-scroll requires a scroll area target, see [Scroll Area](#scroll-area); without one the grid still reorders but never scrolls. It runs only during mouse drags and tracks the real cursor position (`QCursor::pos()`), so it keeps scrolling while the mouse rests at the viewport edge; the step speed saturates at `autoScrollMaxSpeed`. The configured `autoScrollMargin` is capped at half the smaller viewport dimension, so opposite edge zones cannot overlap. Keyboard drags scroll the viewport through placeholder visibility (`ensurePlaceholderVisible`).
 - While edge auto-scroll moves the content, the drag ghost and the placeholder are recomputed from the real cursor position, so the landing hint stays anchored under the pointer instead of drifting with the content.
 - A mouse press while a keyboard drag is active cancels the keyboard drag first. The pressed card is then evaluated normally, so the hidden card is always restored and the state machine never keeps an orphaned drag target.
 - While a drag is active the grid holds the keyboard grab (for mouse and keyboard drags alike). The dragged card is hidden and `clearFocus()` leaves no widget with focus, so without the grab `Escape`, the arrow keys and `Enter` would be delivered to the window instead of the grid. The grab is released when the drag finishes, is canceled, or the grid is destroyed.
@@ -62,6 +62,15 @@ A completed drag emits, in this order:
 4. `dragCanceled()` — the drag was abandoned: `Escape`, `setDragEnabled(false)`, removing the dragged card through `removeWidget()`, `deleteWidget()` or `takeWidget()`, or calling `clear()`. The order is unchanged.
 
 `dragFinished` and `dragCanceled` are mutually exclusive: exactly one of them ends a drag. The single exception is a dragged card destroyed while the drag is active — the drag is cleaned up silently, because emitting a signal while the card is being destroyed would hand out a dangling pointer.
+
+## Scroll Area
+
+- The constructor takes a parent only, so a promoted Designer widget and code-built grids share one signature.
+- `scrollArea()` reports the effective target: the value passed to `setScrollArea()` when it has been called, otherwise the nearest `QScrollArea` ancestor, otherwise `nullptr`.
+- Ancestor resolution happens when a drag starts, not at construction. That order is deliberate: the usual integration is `new DragGridWidget` followed by `scrollArea.setWidget(grid)` or `layout->addWidget(grid)`, so the parent chain is still incomplete during construction.
+- The resolved target is fixed for the whole drag. Reparenting mid-drag does not move auto-scroll to a different scroll area.
+- `setScrollArea(nullptr)` is an explicit opt-out: auto-scroll stays off and ancestor resolution never runs again for this grid. A setter call during a drag takes effect immediately and starts or stops the scroll timer accordingly.
+- `setScrollArea()` only affects auto-scroll. Placeholder visibility during keyboard drags uses the same target, so a grid whose keyboard drags are expected to scroll a viewport must have a target too.
 
 ## Keyboard
 

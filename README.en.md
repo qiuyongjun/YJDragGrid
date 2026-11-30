@@ -24,6 +24,80 @@ Most drag-grid examples only cover the happy path from press to drop. YJDragGrid
 
 ![Drag and drop reordering preview](docs/preview.gif)
 
+## Quick Start
+
+Adding a drag grid to an existing Qt Widgets project takes three steps.
+
+**1. Add the dependency**
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(YJDragGrid
+    GIT_REPOSITORY https://github.com/qiuyongjun/YJDragGrid.git
+    GIT_TAG v0.5.0)          # pin a tag, don't track master
+FetchContent_MakeAvailable(YJDragGrid)
+
+target_link_libraries(YourApp PRIVATE YJDragGrid::YJDragGrid)
+```
+
+> This README documents the constructor on the current development line, `DragGridWidget(QWidget *parent)`. In 0.5.x it is still `DragGridWidget(QScrollArea *, QWidget *)`; when pinning an older tag, follow the docs inside that tag.
+
+**2. Put a grid on screen**
+
+```cpp
+#include <YJDragGrid/DragGridWidget.h>
+
+auto *grid = new YJDragGrid::DragGridWidget(parent);  // Designer promotion uses the same signature
+grid->setColumnCount(4);
+grid->setMinimumCellSize(QSize(220, 160));            // default is 400x300: a narrow window fits one column
+grid->setDragEnabled(true);                           // dragging is off by default
+grid->addWidget(new MyCardWidget);
+containerLayout->addWidget(grid);
+```
+
+**3. Persist the order**
+
+```cpp
+connect(grid, &YJDragGrid::DragGridWidget::orderUpdated, this,
+        [](const QList<QWidget *> &order) { /* store `order` */ });
+```
+
+### Three ways to add it
+
+**FetchContent / add_subdirectory** (source builds, recommended)
+
+```cmake
+add_subdirectory(path/to/YJDragGrid)
+target_link_libraries(YourApp PRIVATE YJDragGrid::YJDragGrid)
+```
+
+When used as a subdirectory, examples, tests and the install rules stay off by default (`YJDRAGGRID_INSTALL` follows whether this is the top-level project), so the host's install tree is not polluted. The Qt major version follows the host: if it has already run `find_package` for Qt5 or Qt6, the library links that same major version instead of silently picking the other one on a machine that has both.
+
+**install + find_package** (multi-project or cached CI)
+
+```bash
+cmake -S . -B build -DYJDRAGGRID_BUILD_EXAMPLES=OFF -DYJDRAGGRID_BUILD_TESTS=OFF
+cmake --build build --config Release
+cmake --install build --prefix /path/to/install
+```
+
+```cmake
+find_package(YJDragGrid 0.6 CONFIG REQUIRED)
+target_link_libraries(YourApp PRIVATE YJDragGrid::YJDragGrid)
+```
+
+During 0.x the package version file only accepts the same minor version: `find_package(YJDragGrid 0.4)` will not resolve to 0.5, because minor releases may change the public API. From 1.0 on, compatibility follows the major version.
+
+**Copy `include/` and `src/`** (not recommended): enable `CMAKE_AUTOMOC` yourself and define `YJDRAGGRID_STATIC`, otherwise symbols resolve as dllimport on Windows and linking fails.
+
+### Integration notes
+
+- **Dragging is off by default**; call `setDragEnabled(true)`.
+- **Auto-scroll needs no scroll-area argument**: put the grid inside a `QScrollArea` (directly or in a layout within it) and the nearest `QScrollArea` ancestor is resolved when a drag starts. Use `setScrollArea()` to point at a different one; `setScrollArea(nullptr)` disables auto-scroll and stops ancestor resolution.
+- **Default cell size is 400x300 with 4 columns**: a narrow window fits one column or shows a horizontal scrollbar, so call `setMinimumCellSize()` with your real card size first.
+- **Use `widgetCount()` for the card total**, not `count()`: the latter includes non-widget layout items such as spacers.
+- **`Space` is taken over by the grid while dragging is enabled**: with focus on a button inside a card, `Space` starts a keyboard drag instead of clicking it. Text inputs, combo boxes, sliders and scroll areas inside a card keep their normal space handling.
+
 ## Requirements
 
 - Qt 5.15+ or Qt 6.x
@@ -69,44 +143,16 @@ ctest --test-dir build --output-on-failure
 
 ### Use as a library
 
-Use YJDragGrid directly from source:
-
-```cmake
-add_subdirectory(path/to/YJDragGrid)
-target_link_libraries(YourApp PRIVATE YJDragGrid::YJDragGrid)
-```
-
-Or install it and consume the exported CMake package:
-
-```bash
-cmake -S . -B build -DYJDRAGGRID_BUILD_EXAMPLES=OFF
-cmake --build build --config Release
-cmake --install build --prefix /path/to/install
-```
-
-```cmake
-find_package(YJDragGrid CONFIG REQUIRED)
-target_link_libraries(YourApp PRIVATE YJDragGrid::YJDragGrid)
-```
-
-Then in your code:
-
-```cpp
-#include <YJDragGrid/DragGridWidget.h>
-
-auto *grid = new YJDragGrid::DragGridWidget(scrollArea, parent);
-grid->setDragEnabled(true);
-grid->setColumnCount(4);
-grid->addWidget(new MyCardWidget());
-```
+The three ways to add it and a minimal integration example are in [Quick Start](#quick-start) above; the commands in this section only build and test the library itself.
 
 The legacy `DragGrid` target and the `<DragGridWidget.h>` / `<DragGridLayout.h>` include paths are kept as compatibility aliases. The two headers are deprecated (compiling a file that includes one prints a notice) and will be removed in 1.0; new code should use `YJDragGrid::YJDragGrid` and `<YJDragGrid/DragGridWidget.h>`.
 
-### API Overview
+## API Overview
 
 See [docs/api.md](docs/api.md) for the public behavior contract.
 
-- `DragGridWidget(QScrollArea *scrollArea = nullptr, QWidget *parent = nullptr)` — Create the grid container; pass a scroll area to enable edge auto-scroll while dragging.
+- `DragGridWidget(QWidget *parent = nullptr)` — Create the grid container. Designer promotion can only pass `parent`, so the scroll area for edge auto-scroll is resolved along the parent chain when a drag starts.
+- `QScrollArea *scrollArea() const` / `void setScrollArea(QScrollArea *)` — Get or set the effective scroll area; `setScrollArea(nullptr)` disables auto-scroll and stops ancestor resolution.
 - `void setDragEnabled(bool enable)` — Enable or disable drag-and-drop reordering.
 - `bool isDragging() const` — Whether a drag is in progress (mouse or keyboard); already `true` inside a `dragStarted` slot and `false` inside `dragFinished` / `dragCanceled`.
 - `void setColumnCount(int count)` — Set the number of columns.

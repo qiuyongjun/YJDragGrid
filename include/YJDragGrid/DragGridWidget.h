@@ -47,9 +47,17 @@ public:
     // 返回 nullptr 表示该卡片整张可拖拽；设置了解析器后 setDragHandle() 不再生效。
     using DragHandleProvider = std::function<QWidget *(QWidget *card)>;
 
-    // 创建拖拽网格容器；传入滚动区域后可启用拖拽边缘自动滚动。
-    explicit DragGridWidget(QScrollArea *scrollArea = nullptr, QWidget *parent = nullptr);
+    // 创建拖拽网格容器。构造参数只有 parent：Qt Designer 提升控件生成的代码是
+    // new Xxx(parentWidget)，与代码构造共用一个签名。
+    explicit DragGridWidget(QWidget *parent = nullptr);
     ~DragGridWidget() override;
+
+    // 返回当前生效的滚动区域：显式设置过就是该值，否则是父级链上最近的
+    // QScrollArea；都没有时返回 nullptr（拖拽正常，只是没有边缘自动滚动）。
+    QScrollArea *scrollArea() const;
+    // 显式指定边缘自动滚动所用的滚动区域。传 nullptr 表示主动关闭自动滚动，
+    // 此后再也不从父级链解析。拖拽进行中调用会立即生效。
+    void setScrollArea(QScrollArea *scrollArea);
 
     // 添加控件并纳入网格布局管理。
     void addWidget(QWidget *widget);
@@ -261,6 +269,8 @@ private:
     // 返回该卡片当前生效的拖拽手柄：解析器优先，其次全局手柄；都没有时返回 nullptr
     // （表示整张卡片可拖拽）。
     QWidget *dragHandleForCard(QWidget *card) const;
+    // 返回拖拽期间应使用的滚动区域：显式设置的优先，否则按父级链解析。
+    QScrollArea *effectiveScrollArea() const;
     // 判断控件是否位于指定手柄的子树内。
     bool isUnderDragHandle(QWidget *widget, const QWidget *handle) const;
     // 置位 Dragging 并发 dragStarted：先改状态，槽函数里看到的才是完整拖拽态。
@@ -278,7 +288,14 @@ private:
     DragGridLayout *m_gridLayout = nullptr;
     QWidget *m_placeholderWidget = nullptr;
     QTimer *m_scrollTimer = nullptr;
-    QPointer<QScrollArea> m_scrollArea;
+
+    // 「显式设置的滚动区域」与「是否设置过」必须分开存：setScrollArea(nullptr)
+    // 是主动关闭自动滚动，和从未设置过（要按父级链解析）是两件事。
+    QPointer<QScrollArea> m_explicitScrollArea;
+    bool m_scrollAreaExplicit = false;
+    // 拖拽开始时固化的生效滚动区域。一次拖拽内不再重新解析，避免拖拽期间
+    // reparent 让自动滚动的目标在两次定时器回调之间跳变。
+    QPointer<QScrollArea> m_dragScrollArea;
 
     DragState m_dragState = DragState::Idle;
     // 按下目标与拖拽目标都可能被业务层在按下/拖拽期间移出网格甚至销毁。

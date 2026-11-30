@@ -1,0 +1,8 @@
+version: 2
+updates:
+  # Actions 跟随上游更新；按月一次，避免 PR 噪音盖过代码变更。
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 3

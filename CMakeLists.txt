@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16...3.28)
 
-project(YJDragGrid VERSION 0.5.0 LANGUAGES CXX)
+project(YJDragGrid VERSION 0.6.0 LANGUAGES CXX)
 
 set(YJDRAGGRID_IS_TOP_LEVEL OFF)
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
@@ -75,7 +75,19 @@ set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
-find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Widgets)
+# 跟着宿主已经选定的 Qt 走，只有宿主没表过态时才自己挑最新的。
+# 无条件 find_package(QT NAMES Qt6 Qt5) 会在宿主用 Qt5、机器又装了 Qt6 时把本库
+# 链到 Qt6::Widgets：两套 Qt 进同一个可执行文件，Windows 上是重复符号，Linux 上
+# 是两套运行时互相顶替符号，症状都不指向真正的原因。
+# 判据用宿主已建出的目标而不是 QT_VERSION_MAJOR：直接写 find_package(Qt5 ...) 的
+# 宿主不会定义该变量，但一定会留下 Qt5::Widgets。
+if(TARGET Qt5::Widgets AND NOT TARGET Qt6::Widgets)
+    set(QT_VERSION_MAJOR 5)
+elseif(TARGET Qt6::Widgets AND NOT TARGET Qt5::Widgets)
+    set(QT_VERSION_MAJOR 6)
+elseif(NOT DEFINED QT_VERSION_MAJOR)
+    find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Widgets)
+endif()
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets)
 
 if(YJDRAGGRID_BUILD_TESTS)
@@ -185,10 +197,24 @@ if(YJDRAGGRID_INSTALL)
         INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/YJDragGrid
     )
 
+    # 0.x 线上每次次版本都可能改公共 API（0.4 改过 insertWidget 索引语义、
+    # 0.5 改过类布局），SameMajorVersion 会把任意 0.x 都判为兼容，让
+    # find_package(YJDragGrid 0.4) 静默拿到 0.5。1.0 之后才回到按主版本兼容。
+    if(PROJECT_VERSION_MAJOR EQUAL 0)
+        set(YJDRAGGRID_PACKAGE_COMPATIBILITY SameMinorVersion)
+    else()
+        set(YJDRAGGRID_PACKAGE_COMPATIBILITY SameMajorVersion)
+    endif()
+
     write_basic_package_version_file(
         "${CMAKE_CURRENT_BINARY_DIR}/YJDragGridConfigVersion.cmake"
         VERSION ${PROJECT_VERSION}
-        COMPATIBILITY SameMajorVersion
+        COMPATIBILITY ${YJDRAGGRID_PACKAGE_COMPATIBILITY}
+    )
+
+    # MIT 要求在分发时附带许可证全文；vcpkg/Conan 端口也会按这个路径检查。
+    install(FILES LICENSE README.md
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/YJDragGrid
     )
 
     install(FILES

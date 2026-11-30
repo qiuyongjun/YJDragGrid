@@ -131,8 +131,14 @@ jobs:
 
   # 共享库构建走的是 YJDRAGGRID_EXPORT/IMPORT 的另一条编译分支，静态库任务永远
   # 碰不到。这里同时跑单元测试与"安装后消费"冒烟，跨 DLL 边界才算真的验过。
+  # Windows 必须一起跑：__declspec(dllexport/dllimport) 只在 MSVC 的共享构建里
+  # 参与编译，只跑 Linux 等于这条分支从未在 Windows 上验证过。
   shared:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -143,26 +149,53 @@ jobs:
           version: '6.8.0'
           cache: true
 
-      - name: Configure shared build
+      - name: Configure shared build (Unix)
+        if: runner.os != 'Windows'
         run: >
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          -DYJDRAGGRID_BUILD_SHARED=ON
+          -DYJDRAGGRID_BUILD_EXAMPLES=OFF
+
+      - name: Configure shared build (Windows)
+        if: runner.os == 'Windows'
+        run: >
+          cmake -S . -B build
           -DYJDRAGGRID_BUILD_SHARED=ON
           -DYJDRAGGRID_BUILD_EXAMPLES=OFF
 
       - name: Build shared build
         run: cmake --build build --config Release
 
-      - name: Test shared build
+      - name: Test shared build (Unix)
+        if: runner.os != 'Windows'
         env:
           QT_QPA_PLATFORM: offscreen
         run: ctest --test-dir build --output-on-failure
 
-      - name: Install shared build
+      - name: Test shared build (Windows)
+        if: runner.os == 'Windows'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir build --output-on-failure -C Release
+
+      - name: Install shared build (Unix)
+        if: runner.os != 'Windows'
         run: cmake --install build --prefix build/install
 
-      - name: Configure installed consumer (shared)
+      - name: Install shared build (Windows)
+        if: runner.os == 'Windows'
+        run: cmake --install build --prefix build/install --config Release
+
+      - name: Configure installed consumer (shared, Unix)
+        if: runner.os != 'Windows'
         run: >
           cmake -S tests/consumer -B build/consumer -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_PREFIX_PATH="${{ github.workspace }}/build/install"
+
+      - name: Configure installed consumer (shared, Windows)
+        if: runner.os == 'Windows'
+        run: >
+          cmake -S tests/consumer -B build/consumer
           -DCMAKE_PREFIX_PATH="${{ github.workspace }}/build/install"
 
       - name: Build installed consumer (shared)
@@ -170,10 +203,21 @@ jobs:
 
       # 共享库不在系统默认搜索路径里，运行时必须显式指向安装目录。注意不能直接
       # 覆盖 LD_LIBRARY_PATH：那会连 install-qt-action 注入的 Qt 库路径一起丢掉。
-      - name: Run installed consumer (shared)
+      - name: Run installed consumer (shared, Unix)
+        if: runner.os != 'Windows'
         env:
           QT_QPA_PLATFORM: offscreen
         run: LD_LIBRARY_PATH="$PWD/build/install/lib:$LD_LIBRARY_PATH" ./build/consumer/YJDragGridConsumer
+
+      # Windows 加载器不会搜索构建目录，DLL 必须与 exe 同目录或在 PATH 中；
+      # 从安装目录拷到 exe 旁边，顺带验证安装规则把 DLL 放进了 bin。
+      - name: Run installed consumer (shared, Windows)
+        if: runner.os == 'Windows'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          Copy-Item build/install/bin/YJDragGrid.dll build/consumer/Release/
+          ./build/consumer/Release/YJDragGridConsumer.exe
 
   # 生命周期安全是这个库最容易回归的部分：QPointer、手工断开 destroyed 连接、
   # deleteLater 与布局项摘除交错。常规构建跑绿并不等于没有悬垂访问，这里用
@@ -209,12 +253,12 @@ jobs:
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
         run: ctest --test-dir build --output-on-failure
 
-  # 告警收紧到 -Werror 单独成 job。已在本地 GCC 13.1 + Qt 6.9.3 上确认库、测试与
-  # 示例在 -Wall -Wextra -Wpedantic 下零告警；仍保留 continue-on-error，等 CI
-  # runner 的编译器（版本可能比本地新）也稳定通过一次后再转为阻塞项。
+  # 告警收紧到 -Werror 单独成 job。此前留 continue-on-error，理由是"等 CI runner
+  # 的编译器也稳定通过一次"；run 46362207074 上 Configure/Build with -Werror 两步
+  # 均为 success，条件已满足，这里转为阻塞项——非阻塞的 -Werror 只是记录告警，
+  # 并不能阻止任何人合入新告警。
   warnings:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - name: Checkout
         uses: actions/checkout@v4

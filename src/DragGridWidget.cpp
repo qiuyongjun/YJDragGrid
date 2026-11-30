@@ -62,9 +62,8 @@ bool belongsToNestedGrid(const QWidget *widget, const DragGridWidget *owner)
 
 } // namespace
 
-DragGridWidget::DragGridWidget(QScrollArea *scrollArea, QWidget *parent)
+DragGridWidget::DragGridWidget(QWidget *parent)
     : QWidget(parent)
-    , m_scrollArea(scrollArea)
 {
     // orderUpdated 携带 QList<QWidget *>，队列连接与跨线程调用前需要注册。
     qRegisterMetaType<QList<QWidget *>>("QList<QWidget *>");
@@ -113,6 +112,48 @@ DragGridWidget::DragGridWidget(QScrollArea *scrollArea, QWidget *parent)
     connect(m_scrollTimer, &QTimer::timeout, this, &DragGridWidget::slot_scrollTimer_timeOut);
 
     updateEmptyState();
+}
+
+QScrollArea *DragGridWidget::effectiveScrollArea() const
+{
+    if (m_scrollAreaExplicit) {
+        return m_explicitScrollArea.data();
+    }
+
+    // 惰性解析而不是构造时缓存：调用方通常是先 new 出网格、再交给 QScrollArea
+    // 或滚动区内部的布局，构造那一刻父级链还不完整。
+    // 用 QWidget * 遍历而不是 const QWidget *：Qt 5 的 qobject_cast 在
+    // const 源对象上只能返回 const 指针，转成非 const 的 QScrollArea * 编译不过。
+    for (QWidget *ancestor = parentWidget(); ancestor; ancestor = ancestor->parentWidget()) {
+        if (auto *scrollArea = qobject_cast<QScrollArea *>(ancestor)) {
+            return scrollArea;
+        }
+    }
+    return nullptr;
+}
+
+QScrollArea *DragGridWidget::scrollArea() const
+{
+    return effectiveScrollArea();
+}
+
+void DragGridWidget::setScrollArea(QScrollArea *scrollArea)
+{
+    m_scrollAreaExplicit = true;
+    m_explicitScrollArea = scrollArea;
+
+    // 拖拽进行中切换滚动区域：定时器的启停要跟着新目标走，否则会停在旧目标上
+    // 空转，或者明明有滚动区域却不再滚动。
+    if (m_dragState != DragState::Dragging) {
+        return;
+    }
+
+    m_dragScrollArea = scrollArea;
+    if (m_dragScrollArea && mouseGrabber() == this) {
+        m_scrollTimer->start();
+    } else {
+        m_scrollTimer->stop();
+    }
 }
 
 DragGridWidget::~DragGridWidget()
@@ -996,6 +1037,11 @@ bool DragGridWidget::startDragOperation(QWidget *widget, const QPoint &offset, b
         return false;
     }
 
+    // 拖拽开始时固化生效的滚动区域（显式设置优先，否则按父级链解析），整段
+    // 拖拽沿用同一个目标：否则拖拽期间的 reparent 会让自动滚动在两次定时器
+    // 回调之间换目标。
+    m_dragScrollArea = effectiveScrollArea();
+
     m_draggedWidget = widget;
     m_dragPointOffset = offset;
     m_dragGhostCursorOffset = QPoint();
@@ -1034,7 +1080,7 @@ bool DragGridWidget::startDragOperation(QWidget *widget, const QPoint &offset, b
         // 键盘拖拽的视口滚动由 ensurePlaceholderVisible() 负责。
         QWidget::grabMouse();
         // 没有滚动区域时 autoScroll() 首行即返回，定时器空转只是白占 tick。
-        if (m_scrollArea) {
+        if (m_dragScrollArea) {
             m_scrollTimer->start();
         }
     }
@@ -1166,6 +1212,7 @@ void DragGridWidget::movePlaceholderByKey(int key)
 void DragGridWidget::cleanupDragUi()
 {
     m_scrollTimer->stop();
+    m_dragScrollArea = nullptr;
     clearDragGhost();
     m_placeholderWidget->hide();
     if (m_placeholderPulseAnimation) {
@@ -1416,7 +1463,7 @@ void DragGridWidget::updateEmptyState()
 
 void DragGridWidget::ensurePlaceholderVisible()
 {
-    if (!m_scrollArea) {
+    if (!m_dragScrollArea) {
         return;
     }
 
@@ -1430,15 +1477,23 @@ void DragGridWidget::ensurePlaceholderVisible()
         return;
     }
 
-    m_scrollArea->ensureVisible(rect.center().x(), rect.center().y(),
-                                rect.width() / 2 + 10, rect.height() / 2 + 10);
+    // rect 是网格局部坐标，而 ensureVisible() 的坐标相对滚动区的 widget()；
+    // 网格位于滚动区内部容器布局时两者不重合，直接传会让键盘拖拽滚到偏位。
+    QWidget *content = m_dragScrollArea->widget();
+    if (!content) {
+        return;
+    }
+    const QPoint center = content->mapFrom(this, rect.center());
+
+    m_dragScrollArea->ensureVisible(center.x(), center.y(),
+                                    rect.width() / 2 + 10, rect.height() / 2 + 10);
 }
 
 void DragGridWidget::autoScroll()
 {
     // 内容滚动会改变网格在屏幕上的位置，缓存的网格坐标换算出的"鼠标位置"会随
     // 内容漂移；必须读取真实光标位置，鼠标静止在边缘时才能持续滚动。
-    if (m_dragState != DragState::Dragging || !m_scrollArea || !m_scrollArea->viewport()
+    if (m_dragState != DragState::Dragging || !m_dragScrollArea || !m_dragScrollArea->viewport()
         || mouseGrabber() != this) {
         return;
     }
@@ -1450,16 +1505,16 @@ void DragGridWidget::autoScroll()
         return;
     }
 
-    const QPoint mouseInViewport = m_scrollArea->viewport()->mapFromGlobal(QCursor::pos());
+    const QPoint mouseInViewport = m_dragScrollArea->viewport()->mapFromGlobal(QCursor::pos());
 
-    auto *vBar = m_scrollArea->verticalScrollBar();
-    auto *hBar = m_scrollArea->horizontalScrollBar();
+    auto *vBar = m_dragScrollArea->verticalScrollBar();
+    auto *hBar = m_dragScrollArea->horizontalScrollBar();
 
     int dy = 0;
     int dx = 0;
 
-    const int viewportHeight = m_scrollArea->viewport()->height();
-    const int viewportWidth = m_scrollArea->viewport()->width();
+    const int viewportHeight = m_dragScrollArea->viewport()->height();
+    const int viewportWidth = m_dragScrollArea->viewport()->width();
 
     // 边缘区不得超过视口的一半：上下（或左右）边缘区重叠时，else-if 会让
     // 上半区/左半区永远获胜，光标在视口中部也可能持续滚动。先按半视口

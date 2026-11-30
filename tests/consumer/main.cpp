@@ -22,6 +22,7 @@ int main(int argc, char **argv)
     const bool ok = grid.columnCount() == 2
             && grid.widgetAt(0) == nullptr
             && grid.indexOf(nullptr) == -1
+            && grid.scrollArea() == nullptr
             && providerSet
             && !moveOnEmptyGrid;
     return ok ? 0 : 1;

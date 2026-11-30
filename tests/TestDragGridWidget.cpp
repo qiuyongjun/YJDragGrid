@@ -92,6 +92,9 @@ private slots:
     void dragSignals_reportFinishedDrag();
     void dragSignals_reportCanceledDrag();
     void dragHandleProvider_resolvesPerCard();
+    void scrollArea_defaultsToNull();
+    void scrollArea_resolvesFromParentChain();
+    void setScrollArea_overridesParentChain();
 };
 
 namespace {
@@ -796,7 +799,7 @@ void TestDragGridWidget::keyboardDrag_doesNotAutoScroll()
     // 特征测试：键盘拖拽不得依据过期鼠标坐标触发边缘自动滚动。
     // 修复前 m_lastMousePos 为零值，网格左上角贴近视口顶边时会持续向上滚动。
     QScrollArea scrollArea;
-    auto *grid = new DragGridWidget(&scrollArea);
+    auto *grid = new DragGridWidget;
     scrollArea.setWidget(grid);
     // 布局最小高度（4 行 × 100）大于视口，保证出现垂直滚动条范围。
     scrollArea.setWidgetResizable(true);
@@ -962,7 +965,7 @@ void TestDragGridWidget::keyboardDrag_startDoesNotScrollViewport()
     // 特征测试：启动拖拽时隐藏获得焦点的卡片，不得因焦点转移引发视口跳转。
     // Qt 6.9 起 QScrollArea 会滚动到焦点转移后的新控件；修复前滚动条从中间跳到 0。
     QScrollArea scrollArea;
-    auto *grid = new DragGridWidget(&scrollArea);
+    auto *grid = new DragGridWidget;
     scrollArea.setWidget(grid);
     scrollArea.setWidgetResizable(false);
     scrollArea.resize(300, 300);
@@ -1068,7 +1071,7 @@ void TestDragGridWidget::destroyDuringDrag_doesNotCrash()
     // disconnect(this) 断的是发送者一侧，等于没有防护。
     // 这条路径是否真的不再进入无法在正常构建里观测，ASan/UBSan 才是判据。
     QScrollArea scrollArea;
-    auto *grid = new DragGridWidget(&scrollArea);
+    auto *grid = new DragGridWidget;
     scrollArea.setWidget(grid);
     scrollArea.setWidgetResizable(false);
     scrollArea.resize(300, 300);
@@ -1817,7 +1820,7 @@ void TestDragGridWidget::mouseDrag_edgeAutoScrollMovesViewport()
     // 这是唯一依赖真实光标位置的分支（autoScroll() 读 QCursor::pos()），
     // 此前没有任何测试覆盖，只有"键盘拖拽不滚动"的反向断言。
     QScrollArea scrollArea;
-    auto *grid = new DragGridWidget(&scrollArea);
+    auto *grid = new DragGridWidget;
     scrollArea.setWidget(grid);
     scrollArea.setWidgetResizable(true);
     scrollArea.resize(300, 280);
@@ -2125,6 +2128,48 @@ void TestDragGridWidget::dragHandleProvider_resolvesPerCard()
     // 清空解析器后回落到全局手柄（未设置 → 整张卡片可拖拽）。
     grid.setDragHandleProvider(DragGridWidget::DragHandleProvider());
     QVERIFY(!grid.dragHandleProvider());
+}
+
+void TestDragGridWidget::scrollArea_defaultsToNull()
+{
+    // 没有 QScrollArea 祖先时不解析出任何目标：拖拽照常工作，只是不自动滚动。
+    DragGridWidget grid;
+    QVERIFY(grid.scrollArea() == nullptr);
+}
+
+void TestDragGridWidget::scrollArea_resolvesFromParentChain()
+{
+    // 特征测试：Designer 提升控件只能传 parent，自动滚动必须能自己找到滚动区域，
+    // 且解析发生在使用时而不是构造时——调用方通常是先构造网格、再交给滚动区布局。
+    QScrollArea scrollArea;
+    auto *content = new QWidget;
+    scrollArea.setWidget(content);
+    auto *contentLayout = new QVBoxLayout(content);
+
+    auto *grid = new DragGridWidget;
+    // 构造时还没有 QScrollArea 祖先。
+    QVERIFY(grid->scrollArea() == nullptr);
+
+    contentLayout->addWidget(grid);
+    QCOMPARE(grid->scrollArea(), &scrollArea);
+}
+
+void TestDragGridWidget::setScrollArea_overridesParentChain()
+{
+    QScrollArea enclosing;
+    auto *grid = new DragGridWidget;
+    enclosing.setWidget(grid);
+    QCOMPARE(grid->scrollArea(), &enclosing);
+
+    // 显式设置的滚动区域优先于父级链。
+    QScrollArea explicitTarget;
+    grid->setScrollArea(&explicitTarget);
+    QCOMPARE(grid->scrollArea(), &explicitTarget);
+
+    // 传 nullptr 是"主动关闭"，不是"恢复自动解析"：两者在接入语义上必须能区分，
+    // 否则想关掉自动滚动的项目只能靠给滚动区改名来规避。
+    grid->setScrollArea(nullptr);
+    QVERIFY(grid->scrollArea() == nullptr);
 }
 
 QTEST_MAIN(TestDragGridWidget)
