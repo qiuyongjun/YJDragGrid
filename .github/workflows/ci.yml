@@ -235,11 +235,10 @@ jobs:
         run: cmake --build build --config Release
 
   # MSVC 的告警分支此前在 yjdraggrid_apply_warnings() 里直接 return，没有任何
-  # job 构建过它。/W4 + /external:anglebrackets + /WX 会同时受 Qt 头文件与 moc
-  # 产物影响，先用非阻塞方式跑一轮：确认干净后再删掉 continue-on-error。
+  # job 构建过它。/W4 + /external:anglebrackets + /WX 在 run 46361885119 上首次
+  # 构建即零告警，所以这里是阻塞项，不再保留 continue-on-error。
   warnings-msvc:
     runs-on: windows-latest
-    continue-on-error: true
     steps:
       - name: Checkout
         uses: actions/checkout@v4

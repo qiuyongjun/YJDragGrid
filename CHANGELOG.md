@@ -17,7 +17,7 @@
 - README 首屏改为按「边界情况是否收干净」定位，并补一张与 `QGridLayout` / `QListView` 的选择对照表：此前的首屏卖点（拖拽重排、自动滚动、可配置列数）是同类组件的标配，没有回答「为什么选这个库」。
 - 新增 `CMakePresets.json`（`debug` / `release` / `vs2022` / `sanitizers`）：Qt 路径从 `QTDIR` 读取，不必在仓库里写死本机路径；README 构建段改为 presets 优先，手工命令保留。
 - `cmake_minimum_required` 改为 `3.16...3.28` 区间写法：消费者门槛仍是 3.16，而新版本 CMake 按 3.28 的策略语义配置，不再停在 3.16 的旧默认行为。
-- `yjdraggrid_apply_warnings()` 现在覆盖 MSVC：CMake 3.24+ 下启用 `/W4` + `/external:anglebrackets` + `/external:W0`，`YJDRAGGRID_WARNINGS_AS_ERRORS=ON` 时追加 `/WX`；更早的 CMake 保持沉默，避免第三方告警淹没本库诊断。CI 新增 `warnings-msvc` job 构建这条此前无人验证的分支。
+- `yjdraggrid_apply_warnings()` 现在覆盖 MSVC：CMake 3.24+ 下启用 `/W4` + `/external:anglebrackets` + `/external:W0`，`YJDRAGGRID_WARNINGS_AS_ERRORS=ON` 时追加 `/WX`；更早的 CMake 保持沉默，避免第三方告警淹没本库诊断。CI 新增 `warnings-msvc` job，以阻塞方式构建这条此前无人验证的分支。
 - `docs/release.md` 的发布清单增加「确认 tag 指向的提交已通过 CI」一步：0.5.0 之前的发布断层，缺的正是这道检查。
 
 ### Deprecated
