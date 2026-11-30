@@ -16,7 +16,7 @@ Mouse/keyboard reordering, edge auto-scroll and per-card drag handles; pure Qt W
 
 ## Quick Start
 
-Requires Qt 5.15+ or Qt 6.x, CMake 3.16+ and a C++17 compiler. Five steps to add a grid to an existing project; this section targets the latest release, `v0.5.0`.
+Requires Qt 5.15+ or Qt 6.x, CMake 3.16+ and a C++17 compiler. Five steps to add a grid to an existing project; this section targets the latest release, `v0.6.0`.
 
 ### 1. Add the dependency
 
@@ -24,7 +24,7 @@ Requires Qt 5.15+ or Qt 6.x, CMake 3.16+ and a C++17 compiler. Five steps to add
 include(FetchContent)
 FetchContent_Declare(YJDragGrid
     GIT_REPOSITORY https://github.com/qiuyongjun/YJDragGrid.git
-    GIT_TAG v0.5.0)          # pin a tag, don't track master
+    GIT_TAG v0.6.0)          # pin a tag, don't track master
 FetchContent_MakeAvailable(YJDragGrid)
 
 target_link_libraries(YourApp PRIVATE YJDragGrid::YJDragGrid)
@@ -37,10 +37,8 @@ target_link_libraries(YourApp PRIVATE YJDragGrid::YJDragGrid)
 #include <YJDragGrid/DragGridWidget.h>
 
 // assumes an existing QScrollArea scrollArea
-// v0.5.x
-auto *grid = new YJDragGrid::DragGridWidget(&scrollArea);
-// 0.6 / master: parent is optional; the scroll area is resolved automatically
-// auto *grid = new YJDragGrid::DragGridWidget;
+// parent is optional; the scroll area is resolved when a drag starts
+auto *grid = new YJDragGrid::DragGridWidget;
 grid->setColumnCount(4);                    // default: 4 columns
 grid->setMinimumCellSize(QSize(220, 160));  // default 400x300; equal-width cells stretch to fit
 grid->setDragEnabled(true);                 // dragging is off by default

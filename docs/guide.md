@@ -53,8 +53,8 @@ grid->setDragHandleProvider([](QWidget *card) -> QWidget * {
 
 公共行为契约见 [API 行为契约](api.md)。
 
-- `DragGridWidget(QWidget *parent = nullptr)`（0.6）/ `DragGridWidget(QScrollArea *scrollArea = nullptr, QWidget *parent = nullptr)`（0.5）— 创建网格容器。0.5 传入滚动区即可启用边缘自动滚动；0.6 在拖拽开始时沿父级链解析。
-- `QScrollArea *scrollArea() const` / `void setScrollArea(QScrollArea *)`（0.6）— 返回/指定生效的滚动区域；`setScrollArea(nullptr)` 主动关闭自动滚动并停止父级链解析。
+- `DragGridWidget(QWidget *parent = nullptr)` — 创建网格容器；滚动区在拖拽开始时沿父级链解析。
+- `QScrollArea *scrollArea() const` / `void setScrollArea(QScrollArea *)` — 返回/指定生效的滚动区域；`setScrollArea(nullptr)` 主动关闭自动滚动并停止父级链解析。
 - `bool dragEnabled() const` / `void setDragEnabled(bool enable)` — 查询或启用/禁用拖拽重排。
 - `bool isDragging() const` — 当前是否处于拖拽中（鼠标或键盘）；`dragStarted` 槽内已返回 `true`，`dragFinished` / `dragCanceled` 槽内返回 `false`。
 - `int columnCount() const` / `void setColumnCount(int count)` — 查询或设置列数。
@@ -122,11 +122,11 @@ cmake --install build --prefix /path/to/install
 ```
 
 ```cmake
-find_package(YJDragGrid 0.6 CONFIG REQUIRED)   # 安装的是 0.5.x 时改为 0.5
+find_package(YJDragGrid 0.6 CONFIG REQUIRED)
 target_link_libraries(YourApp PRIVATE YJDragGrid::YJDragGrid)
 ```
 
-0.x 期间只接受同一个次版本（`find_package(YJDragGrid 0.4)` 不会接受 0.5），1.0 之后恢复按主版本兼容。
+0.x 期间只接受同一个次版本（`find_package(YJDragGrid 0.5)` 不会接受 0.6），1.0 之后恢复按主版本兼容。
 
 ### add_subdirectory
 
