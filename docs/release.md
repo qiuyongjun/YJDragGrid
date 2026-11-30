@@ -11,7 +11,7 @@ Use this checklist before tagging a YJDragGrid release.
   the release workflow fails otherwise, so fix it before tagging.
 - Update version references in `README.md`, `README.en.md`, `docs/guide.md` and
   `docs/guide.en.md`: the `GIT_TAG` in the FetchContent snippet, the constructor
-  migration note, and the `find_package(YJDragGrid <version> ...)` example.
+  examples, and the `find_package(YJDragGrid <version> ...)` example.
 
 ## Verification
 

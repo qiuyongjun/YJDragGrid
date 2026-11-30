@@ -16,7 +16,7 @@ Qt Widgets 的拖拽卡片网格：鼠标和键盘都能重排，拖拽中被删
 
 ## 快速开始
 
-需要 Qt 5.15+ / Qt 6.x、CMake 3.16+、C++17。按下面五步接进现有工程；示例基于最新发布 `v0.5.0`。
+需要 Qt 5.15+ / Qt 6.x、CMake 3.16+、C++17。按下面五步接进现有工程；示例基于最新发布 `v0.6.0`。
 
 ### 1. 引入依赖
 
@@ -24,7 +24,7 @@ Qt Widgets 的拖拽卡片网格：鼠标和键盘都能重排，拖拽中被删
 include(FetchContent)
 FetchContent_Declare(YJDragGrid
     GIT_REPOSITORY https://github.com/qiuyongjun/YJDragGrid.git
-    GIT_TAG v0.5.0)          # 固定 tag，不要跟 master
+    GIT_TAG v0.6.0)          # 固定 tag，不要跟 master
 FetchContent_MakeAvailable(YJDragGrid)
 
 target_link_libraries(YourApp PRIVATE YJDragGrid::YJDragGrid)
@@ -37,10 +37,8 @@ target_link_libraries(YourApp PRIVATE YJDragGrid::YJDragGrid)
 #include <YJDragGrid/DragGridWidget.h>
 
 // 假设已有 QScrollArea scrollArea
-// v0.5.x
-auto *grid = new YJDragGrid::DragGridWidget(&scrollArea);
-// 0.6 / master：parent 可省略，滚动区自动解析
-// auto *grid = new YJDragGrid::DragGridWidget;
+// parent 可省略，滚动区在拖拽开始时自动解析
+auto *grid = new YJDragGrid::DragGridWidget;
 grid->setColumnCount(4);                    // 默认 4 列
 grid->setMinimumCellSize(QSize(220, 160));  // 默认 400×300；等宽单元格会按可用宽度拉伸
 grid->setDragEnabled(true);                 // 拖拽默认关闭

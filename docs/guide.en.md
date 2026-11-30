@@ -53,8 +53,8 @@ The empty-state label uses object name `GridEmptyState`; the drag ghost uses `Gr
 
 See the [API contract](api.md) for the public behavior.
 
-- `DragGridWidget(QWidget *parent = nullptr)` (0.6) / `DragGridWidget(QScrollArea *scrollArea = nullptr, QWidget *parent = nullptr)` (0.5) — Create the grid container. In 0.5 the scroll area enables edge auto-scroll; in 0.6 it is resolved along the parent chain when a drag starts.
-- `QScrollArea *scrollArea() const` / `void setScrollArea(QScrollArea *)` (0.6) — Get or set the effective scroll area; `setScrollArea(nullptr)` disables auto-scroll and stops ancestor resolution.
+- `DragGridWidget(QWidget *parent = nullptr)` — Create the grid container; the scroll area is resolved along the parent chain when a drag starts.
+- `QScrollArea *scrollArea() const` / `void setScrollArea(QScrollArea *)` — Get or set the effective scroll area; `setScrollArea(nullptr)` disables auto-scroll and stops ancestor resolution.
 - `bool dragEnabled() const` / `void setDragEnabled(bool enable)` — Query or enable/disable drag-and-drop reordering.
 - `bool isDragging() const` — Whether a drag is in progress (mouse or keyboard); already `true` inside a `dragStarted` slot and `false` inside `dragFinished` / `dragCanceled`.
 - `int columnCount() const` / `void setColumnCount(int count)` — Query or set the number of columns.
@@ -122,11 +122,11 @@ cmake --install build --prefix /path/to/install
 ```
 
 ```cmake
-find_package(YJDragGrid 0.6 CONFIG REQUIRED)   # use 0.5 when the installed package is 0.5.x
+find_package(YJDragGrid 0.6 CONFIG REQUIRED)
 target_link_libraries(YourApp PRIVATE YJDragGrid::YJDragGrid)
 ```
 
-During 0.x only the same minor version is accepted (`find_package(YJDragGrid 0.4)` will not resolve to 0.5); from 1.0 on, compatibility follows the major version.
+During 0.x only the same minor version is accepted (`find_package(YJDragGrid 0.5)` will not resolve to 0.6); from 1.0 on, compatibility follows the major version.
 
 ### add_subdirectory
 
