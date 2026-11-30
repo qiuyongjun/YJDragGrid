@@ -233,3 +233,28 @@ jobs:
 
       - name: Build with -Werror
         run: cmake --build build --config Release
+
+  # MSVC 的告警分支此前在 yjdraggrid_apply_warnings() 里直接 return，没有任何
+  # job 构建过它。/W4 + /external:anglebrackets + /WX 会同时受 Qt 头文件与 moc
+  # 产物影响，先用非阻塞方式跑一轮：确认干净后再删掉 continue-on-error。
+  warnings-msvc:
+    runs-on: windows-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.0'
+          cache: true
+
+      - name: Configure with -WX
+        run: >
+          cmake -S . -B build
+          -DYJDRAGGRID_WARNINGS_AS_ERRORS=ON
+          -DYJDRAGGRID_BUILD_EXAMPLES=OFF
+
+      - name: Build with -WX
+        run: cmake --build build --config Release

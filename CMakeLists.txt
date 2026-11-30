@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.16...3.28)
 
 project(YJDragGrid VERSION 0.5.0 LANGUAGES CXX)
 
@@ -40,10 +40,18 @@ function(yjdraggrid_apply_warnings target)
         return()
     endif()
 
-    # 暂不覆盖 MSVC：/W4 会把 Qt 头文件的告警一并抛出来（CMake 3.16 没有
-    # 可移植的 /external: 写法），反而淹没库自身的告警。等最低 CMake 版本
-    # 提到 3.22 后再用 /external:anglebrackets 处理。
+    # MSVC 的 /W4 会把 Qt 头文件的告警一并抛出来，必须配合 /external 才只剩
+    # 本库自身的诊断。/external: 直到 CMake 3.24 才有可移植写法；更早的 CMake
+    # 上保持沉默，而不是用满屏第三方告警换覆盖率。
     if(MSVC)
+        if(CMAKE_VERSION VERSION_LESS 3.24)
+            return()
+        endif()
+
+        target_compile_options(${target} PRIVATE /W4 /external:anglebrackets /external:W0)
+        if(YJDRAGGRID_WARNINGS_AS_ERRORS)
+            target_compile_options(${target} PRIVATE /WX)
+        endif()
         return()
     endif()
 

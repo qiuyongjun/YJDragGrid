@@ -34,7 +34,7 @@ Qt Widgets 的拖拽卡片网格：鼠标和键盘都能重排，边界情况下
 
 ### 使用 CMakePresets（推荐）
 
-仓库自带 `CMakePresets.json`，Qt 路径从 `QTDIR` 环境变量读取：
+仓库自带 `CMakePresets.json`（需要 CMake 3.21+），Qt 路径从 `QTDIR` 环境变量读取：
 
 ```bash
 cmake --preset debug        # Ninja + Debug，构建库、示例与测试

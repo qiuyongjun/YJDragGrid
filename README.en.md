@@ -34,7 +34,7 @@ Most drag-grid examples only cover the happy path from press to drop. YJDragGrid
 
 ### With CMakePresets (recommended)
 
-The repository ships `CMakePresets.json` and reads the Qt location from the `QTDIR` environment variable:
+The repository ships `CMakePresets.json` (requires CMake 3.21+) and reads the Qt location from the `QTDIR` environment variable:
 
 ```bash
 cmake --preset debug        # Ninja + Debug: library, demo and tests
