@@ -393,9 +393,16 @@ bool DragGridWidget::moveWidget(int from, int to)
 
 void DragGridWidget::setColumnCount(int columnCount)
 {
+    // 比较钳位之后的值：layout 会把列数收敛到至少 1 列，设 0 与设 1 是同一状态。
+    const int previous = m_gridLayout->columnCount();
     m_gridLayout->setColumnCount(columnCount);
+    const int current = m_gridLayout->columnCount();
+    if (current == previous) {
+        return;
+    }
     updateGeometry();
     refreshPlaceholderAfterLayoutChange();
+    emit columnCountChanged(current);
 }
 
 QSize DragGridWidget::minimumCellSize() const
@@ -405,13 +412,22 @@ QSize DragGridWidget::minimumCellSize() const
 
 void DragGridWidget::setMinimumCellSize(const QSize &size)
 {
+    const QSize previous = m_gridLayout->minimumCellSize();
     m_gridLayout->setMinimumCellSize(size);
+    const QSize current = m_gridLayout->minimumCellSize();
+    if (current == previous) {
+        return;
+    }
     updateGeometry();
     refreshPlaceholderAfterLayoutChange();
+    emit minimumCellSizeChanged(current);
 }
 
 void DragGridWidget::setDragEnabled(bool enable)
 {
+    // 即使值没变也要走完清理：重复调用 setDragEnabled(true) 目前会把
+    // Pressed 状态归零，收紧成 early-return 会改变既有行为。
+    const bool changed = (m_dragEnable != enable);
     if (!enable && m_dragState == DragState::Dragging) {
         cancelDrag();
         m_gridLayout->activate();
@@ -419,6 +435,9 @@ void DragGridWidget::setDragEnabled(bool enable)
     m_dragState = DragState::Idle;
     m_pressWidget = nullptr;
     m_dragEnable = enable;
+    if (changed) {
+        emit dragEnabledChanged(m_dragEnable);
+    }
 }
 
 bool DragGridWidget::dragEnabled() const
@@ -439,7 +458,12 @@ int DragGridWidget::dragThreshold() const
 
 void DragGridWidget::setDragThreshold(int threshold)
 {
-    m_dragThreshold = qMax(0, threshold);
+    const int clamped = qMax(0, threshold);
+    if (m_dragThreshold == clamped) {
+        return;
+    }
+    m_dragThreshold = clamped;
+    emit dragThresholdChanged(m_dragThreshold);
 }
 
 qreal DragGridWidget::ghostScale() const
@@ -450,7 +474,12 @@ qreal DragGridWidget::ghostScale() const
 void DragGridWidget::setGhostScale(qreal scale)
 {
     // 上限用于约束镜像位图的内存占用：缩放比例按面积增长。
-    m_ghostScale = qBound(1.0, scale, 3.0);
+    const qreal clamped = qBound(1.0, scale, 3.0);
+    if (qFuzzyCompare(m_ghostScale, clamped)) {
+        return;
+    }
+    m_ghostScale = clamped;
+    emit ghostScaleChanged(m_ghostScale);
 }
 
 QWidget *DragGridWidget::dragHandle() const
@@ -481,10 +510,15 @@ int DragGridWidget::scrollTimerInterval() const
 
 void DragGridWidget::setScrollTimerInterval(int ms)
 {
-    m_scrollTimerInterval = qMax(1, ms);
+    const int clamped = qMax(1, ms);
+    if (m_scrollTimerInterval == clamped) {
+        return;
+    }
+    m_scrollTimerInterval = clamped;
     if (m_scrollTimer) {
         m_scrollTimer->setInterval(m_scrollTimerInterval);
     }
+    emit scrollTimerIntervalChanged(m_scrollTimerInterval);
 }
 
 int DragGridWidget::animationDuration() const
@@ -494,10 +528,15 @@ int DragGridWidget::animationDuration() const
 
 void DragGridWidget::setAnimationDuration(int ms)
 {
-    m_animationDuration = qMax(0, ms);
+    const int clamped = qMax(0, ms);
+    if (m_animationDuration == clamped) {
+        return;
+    }
+    m_animationDuration = clamped;
     if (m_gridLayout) {
         m_gridLayout->setAnimationDuration(m_animationDuration);
     }
+    emit animationDurationChanged(m_animationDuration);
 }
 
 int DragGridWidget::autoScrollMargin() const
@@ -507,7 +546,12 @@ int DragGridWidget::autoScrollMargin() const
 
 void DragGridWidget::setAutoScrollMargin(int margin)
 {
-    m_autoScrollMargin = qMax(0, margin);
+    const int clamped = qMax(0, margin);
+    if (m_autoScrollMargin == clamped) {
+        return;
+    }
+    m_autoScrollMargin = clamped;
+    emit autoScrollMarginChanged(m_autoScrollMargin);
 }
 
 int DragGridWidget::autoScrollMaxSpeed() const
@@ -517,7 +561,12 @@ int DragGridWidget::autoScrollMaxSpeed() const
 
 void DragGridWidget::setAutoScrollMaxSpeed(int speed)
 {
-    m_autoScrollMaxSpeed = qMax(0, speed);
+    const int clamped = qMax(0, speed);
+    if (m_autoScrollMaxSpeed == clamped) {
+        return;
+    }
+    m_autoScrollMaxSpeed = clamped;
+    emit autoScrollMaxSpeedChanged(m_autoScrollMaxSpeed);
 }
 
 qreal DragGridWidget::placeholderOpacity() const
@@ -527,22 +576,27 @@ qreal DragGridWidget::placeholderOpacity() const
 
 void DragGridWidget::setPlaceholderOpacity(qreal opacity)
 {
-    m_placeholderOpacity = qBound(0.0, opacity, 1.0);
-    if (!m_placeholderWidget) {
+    const qreal clamped = qBound(0.0, opacity, 1.0);
+    if (qFuzzyCompare(m_placeholderOpacity, clamped)) {
         return;
     }
+    m_placeholderOpacity = clamped;
 
-    auto *opacityEffect = qobject_cast<QGraphicsOpacityEffect *>(m_placeholderWidget->graphicsEffect());
-    if (opacityEffect) {
-        opacityEffect->setOpacity(m_placeholderOpacity);
+    if (m_placeholderWidget) {
+        auto *opacityEffect = qobject_cast<QGraphicsOpacityEffect *>(m_placeholderWidget->graphicsEffect());
+        if (opacityEffect) {
+            opacityEffect->setOpacity(m_placeholderOpacity);
+        }
+
+        // 脉冲关键帧在构造时按初始透明度固定，改透明度必须同步，否则脉冲仍在旧区间振荡。
+        if (m_placeholderPulseAnimation) {
+            m_placeholderPulseAnimation->setStartValue(qMax(0.0, m_placeholderOpacity * 0.6));
+            m_placeholderPulseAnimation->setKeyValueAt(0.5, qMin(1.0, m_placeholderOpacity * 1.4));
+            m_placeholderPulseAnimation->setEndValue(qMax(0.0, m_placeholderOpacity * 0.6));
+        }
     }
 
-    // 脉冲关键帧在构造时按初始透明度固定，改透明度必须同步，否则脉冲仍在旧区间振荡。
-    if (m_placeholderPulseAnimation) {
-        m_placeholderPulseAnimation->setStartValue(qMax(0.0, m_placeholderOpacity * 0.6));
-        m_placeholderPulseAnimation->setKeyValueAt(0.5, qMin(1.0, m_placeholderOpacity * 1.4));
-        m_placeholderPulseAnimation->setEndValue(qMax(0.0, m_placeholderOpacity * 0.6));
-    }
+    emit placeholderOpacityChanged(m_placeholderOpacity);
 }
 
 int DragGridWidget::placeholderPulseDuration() const
@@ -552,34 +606,43 @@ int DragGridWidget::placeholderPulseDuration() const
 
 void DragGridWidget::setPlaceholderPulseDuration(int ms)
 {
-    m_placeholderPulseDuration = qMax(0, ms);
-    if (!m_placeholderPulseAnimation) {
+    const int clamped = qMax(0, ms);
+    if (m_placeholderPulseDuration == clamped) {
         return;
     }
+    m_placeholderPulseDuration = clamped;
 
-    if (m_placeholderPulseDuration <= 0) {
-        // 0 时长表示关闭脉冲；停止后恢复基础透明度，避免停在中间帧。
-        m_placeholderPulseAnimation->stop();
-        auto *opacityEffect = qobject_cast<QGraphicsOpacityEffect *>(m_placeholderWidget->graphicsEffect());
-        if (opacityEffect) {
-            opacityEffect->setOpacity(m_placeholderOpacity);
+    if (m_placeholderPulseAnimation) {
+        if (m_placeholderPulseDuration <= 0) {
+            // 0 时长表示关闭脉冲；停止后恢复基础透明度，避免停在中间帧。
+            m_placeholderPulseAnimation->stop();
+            auto *opacityEffect = qobject_cast<QGraphicsOpacityEffect *>(m_placeholderWidget->graphicsEffect());
+            if (opacityEffect) {
+                opacityEffect->setOpacity(m_placeholderOpacity);
+            }
+        } else {
+            m_placeholderPulseAnimation->setDuration(m_placeholderPulseDuration);
+            // 拖拽中从 0 改回正值时动画已停止，需要立即恢复，而不是等下一次拖拽。
+            if (m_dragState == DragState::Dragging && m_placeholderWidget->isVisible()
+                && m_placeholderPulseAnimation->state() != QAbstractAnimation::Running) {
+                m_placeholderPulseAnimation->start();
+            }
         }
-        return;
     }
 
-    m_placeholderPulseAnimation->setDuration(m_placeholderPulseDuration);
-    // 拖拽中从 0 改回正值时动画已停止，需要立即恢复，而不是等下一次拖拽。
-    if (m_dragState == DragState::Dragging && m_placeholderWidget->isVisible()
-        && m_placeholderPulseAnimation->state() != QAbstractAnimation::Running) {
-        m_placeholderPulseAnimation->start();
-    }
+    emit placeholderPulseDurationChanged(m_placeholderPulseDuration);
 }
 
 void DragGridWidget::setEqualCellSizeEnabled(bool enable)
 {
+    const bool previous = m_gridLayout->equalCellSizeEnabled();
     m_gridLayout->setEqualCellSizeEnabled(enable);
+    if (m_gridLayout->equalCellSizeEnabled() == previous) {
+        return;
+    }
     updateGeometry();
     refreshPlaceholderAfterLayoutChange();
+    emit equalCellSizeEnabledChanged(m_gridLayout->equalCellSizeEnabled());
 }
 
 bool DragGridWidget::equalCellSizeEnabled() const
@@ -589,9 +652,18 @@ bool DragGridWidget::equalCellSizeEnabled() const
 
 void DragGridWidget::setFillIncompleteRowEnabled(bool enable)
 {
+    const bool previous = m_gridLayout->fillIncompleteRowEnabled();
     m_gridLayout->setFillIncompleteRowEnabled(enable);
+    const bool current = m_gridLayout->fillIncompleteRowEnabled();
+    if (current == previous) {
+        return;
+    }
     updateGeometry();
     refreshPlaceholderAfterLayoutChange();
+    emit fillIncompleteRowEnabledChanged(current);
+    // 兼容别名与主属性读的是同一个值，两个 NOTIFY 必须成对发出，否则
+    // 只绑定 compactWhenSparseEnabled 的消费者收不到变化。
+    emit compactWhenSparseEnabledChanged(current);
 }
 
 bool DragGridWidget::fillIncompleteRowEnabled() const
@@ -622,6 +694,7 @@ void DragGridWidget::setEmptyText(const QString &text)
     m_emptyText = text;
     m_emptyStateLabel->setText(m_emptyText);
     updateEmptyState();
+    emit emptyTextChanged(m_emptyText);
 }
 
 bool DragGridWidget::emptyStateVisible() const
@@ -636,6 +709,7 @@ void DragGridWidget::setEmptyStateVisible(bool visible)
     }
     m_emptyStateVisible = visible;
     updateEmptyState();
+    emit emptyStateVisibleChanged(m_emptyStateVisible);
 }
 
 void DragGridWidget::mousePressEvent(QMouseEvent *event)

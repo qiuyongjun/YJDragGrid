@@ -25,22 +25,22 @@ class DragGridLayout;
 class YJDRAGGRID_EXPORT DragGridWidget : public QWidget
 {
     Q_OBJECT
-    Q_PROPERTY(int columnCount READ columnCount WRITE setColumnCount)
-    Q_PROPERTY(QSize minimumCellSize READ minimumCellSize WRITE setMinimumCellSize)
-    Q_PROPERTY(bool dragEnabled READ dragEnabled WRITE setDragEnabled)
-    Q_PROPERTY(int dragThreshold READ dragThreshold WRITE setDragThreshold)
-    Q_PROPERTY(qreal ghostScale READ ghostScale WRITE setGhostScale)
-    Q_PROPERTY(int scrollTimerInterval READ scrollTimerInterval WRITE setScrollTimerInterval)
-    Q_PROPERTY(int animationDuration READ animationDuration WRITE setAnimationDuration)
-    Q_PROPERTY(int autoScrollMargin READ autoScrollMargin WRITE setAutoScrollMargin)
-    Q_PROPERTY(int autoScrollMaxSpeed READ autoScrollMaxSpeed WRITE setAutoScrollMaxSpeed)
-    Q_PROPERTY(qreal placeholderOpacity READ placeholderOpacity WRITE setPlaceholderOpacity)
-    Q_PROPERTY(int placeholderPulseDuration READ placeholderPulseDuration WRITE setPlaceholderPulseDuration)
-    Q_PROPERTY(bool equalCellSizeEnabled READ equalCellSizeEnabled WRITE setEqualCellSizeEnabled)
-    Q_PROPERTY(bool fillIncompleteRowEnabled READ fillIncompleteRowEnabled WRITE setFillIncompleteRowEnabled)
-    Q_PROPERTY(bool compactWhenSparseEnabled READ compactWhenSparseEnabled WRITE setCompactWhenSparseEnabled)
-    Q_PROPERTY(QString emptyText READ emptyText WRITE setEmptyText)
-    Q_PROPERTY(bool emptyStateVisible READ emptyStateVisible WRITE setEmptyStateVisible)
+    Q_PROPERTY(int columnCount READ columnCount WRITE setColumnCount NOTIFY columnCountChanged)
+    Q_PROPERTY(QSize minimumCellSize READ minimumCellSize WRITE setMinimumCellSize NOTIFY minimumCellSizeChanged)
+    Q_PROPERTY(bool dragEnabled READ dragEnabled WRITE setDragEnabled NOTIFY dragEnabledChanged)
+    Q_PROPERTY(int dragThreshold READ dragThreshold WRITE setDragThreshold NOTIFY dragThresholdChanged)
+    Q_PROPERTY(qreal ghostScale READ ghostScale WRITE setGhostScale NOTIFY ghostScaleChanged)
+    Q_PROPERTY(int scrollTimerInterval READ scrollTimerInterval WRITE setScrollTimerInterval NOTIFY scrollTimerIntervalChanged)
+    Q_PROPERTY(int animationDuration READ animationDuration WRITE setAnimationDuration NOTIFY animationDurationChanged)
+    Q_PROPERTY(int autoScrollMargin READ autoScrollMargin WRITE setAutoScrollMargin NOTIFY autoScrollMarginChanged)
+    Q_PROPERTY(int autoScrollMaxSpeed READ autoScrollMaxSpeed WRITE setAutoScrollMaxSpeed NOTIFY autoScrollMaxSpeedChanged)
+    Q_PROPERTY(qreal placeholderOpacity READ placeholderOpacity WRITE setPlaceholderOpacity NOTIFY placeholderOpacityChanged)
+    Q_PROPERTY(int placeholderPulseDuration READ placeholderPulseDuration WRITE setPlaceholderPulseDuration NOTIFY placeholderPulseDurationChanged)
+    Q_PROPERTY(bool equalCellSizeEnabled READ equalCellSizeEnabled WRITE setEqualCellSizeEnabled NOTIFY equalCellSizeEnabledChanged)
+    Q_PROPERTY(bool fillIncompleteRowEnabled READ fillIncompleteRowEnabled WRITE setFillIncompleteRowEnabled NOTIFY fillIncompleteRowEnabledChanged)
+    Q_PROPERTY(bool compactWhenSparseEnabled READ compactWhenSparseEnabled WRITE setCompactWhenSparseEnabled NOTIFY compactWhenSparseEnabledChanged)
+    Q_PROPERTY(QString emptyText READ emptyText WRITE setEmptyText NOTIFY emptyTextChanged)
+    Q_PROPERTY(bool emptyStateVisible READ emptyStateVisible WRITE setEmptyStateVisible NOTIFY emptyStateVisibleChanged)
 
 public:
     // 每卡片拖拽手柄解析器：入参为一张已加入网格的卡片，返回它的拖拽区域。
@@ -172,6 +172,27 @@ public:
     void setEmptyStateVisible(bool visible);
 
 signals:
+    // 配置属性变化通知。每个 Q_PROPERTY 都配有对应的 NOTIFY 信号，参数是
+    // 钳位之后实际生效的取值；重复设置同一个值不会发出。
+    void columnCountChanged(int columnCount);
+    void minimumCellSizeChanged(const QSize &size);
+    void dragEnabledChanged(bool enabled);
+    void dragThresholdChanged(int threshold);
+    void ghostScaleChanged(qreal scale);
+    void scrollTimerIntervalChanged(int ms);
+    void animationDurationChanged(int ms);
+    void autoScrollMarginChanged(int margin);
+    void autoScrollMaxSpeedChanged(int speed);
+    void placeholderOpacityChanged(qreal opacity);
+    void placeholderPulseDurationChanged(int ms);
+    void equalCellSizeEnabledChanged(bool enabled);
+    void fillIncompleteRowEnabledChanged(bool enabled);
+    // 兼容别名的通知：与 fillIncompleteRowEnabledChanged 在同一处发出，
+    // 两者读的本来就是同一个值，绑定到任一属性的消费者都能收到变化。
+    void compactWhenSparseEnabledChanged(bool enabled);
+    void emptyTextChanged(const QString &text);
+    void emptyStateVisibleChanged(bool visible);
+
     // 用户通过拖拽改变控件顺序后发出。
     void orderChanged();
     // 用户拖拽导致单个控件位置变化后发出。

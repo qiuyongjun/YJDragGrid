@@ -26,7 +26,10 @@ target_link_libraries(Consumer PRIVATE YJDragGrid::YJDragGrid)
 
 ## GitHub Release
 
-- Push the release commit.
+- Push the release commit and wait for CI to go green on that exact commit. A tag
+  on an unverified commit publishes installers nobody has built.
 - Create and push an annotated tag.
+- Confirm the Release workflow produced every platform package and that the
+  release notes match the changelog entry.
 - Draft a GitHub Release from the changelog entry.
 - Attach relevant screenshots or preview GIF updates when UI behavior changed.

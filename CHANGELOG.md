@@ -5,6 +5,17 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/spec/v2.0.0.html)。
 
+## [Unreleased]
+
+### Added
+
+- 全部 16 个 `Q_PROPERTY` 补齐 `NOTIFY` 信号：此前只有 READ / WRITE，属性系统只能写不能观察，Designer、QML 绑定与依赖变更通知的宿主都收不到变化。信号携带钳位后实际生效的取值，重复设置同一值不再发出；`compactWhenSparseEnabled` 与 `fillIncompleteRowEnabled` 读同一个标志，两个通知成对发出。
+
+### Changed
+
+- 配置类 setter 在钳位后取值未变化时提前返回，跳过无谓的 `updateGeometry()` 与占位符重算。`setDragEnabled()` 例外：它保留原有清理路径，重复调用仍会复位 Pressed 状态，避免在收紧判重时顺带改掉既有行为。
+- `docs/release.md` 的发布清单增加「确认 tag 指向的提交已通过 CI」一步：0.5.0 之前的发布断层，缺的正是这道检查。
+
 ## [0.5.0] - 2026-11-30
 
 > 0.4.0 的 tag 与 GitHub Release 此前未创建，本版本是这条线上的首个发布产物，

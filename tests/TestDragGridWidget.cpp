@@ -33,6 +33,7 @@ private slots:
     void compatibilityHeader_exposesLegacyTypeName();
     void dragEnabled_togglesState();
     void isDragging_tracksDragLifecycle();
+    void propertyNotifications_fireOnChange();
     void fillIncompleteRowEnabled_roundTripAndCompat();
     void placeholderProperties_roundTrip();
     void dragHandle_canBeSet();
@@ -244,6 +245,46 @@ void TestDragGridWidget::isDragging_tracksDragLifecycle()
     grid.setDragEnabled(false);
     QCoreApplication::processEvents();
     QVERIFY(!grid.isDragging());
+}
+
+void TestDragGridWidget::propertyNotifications_fireOnChange()
+{
+    DragGridWidget grid;
+
+    // 每个自有属性都必须绑定 NOTIFY：没有通知的 Q_PROPERTY 只能写不能观察，
+    // Designer、QML 绑定与任何依赖变更信号的宿主都收不到更新。
+    const QMetaObject *meta = grid.metaObject();
+    for (int i = meta->propertyOffset(); i < meta->propertyCount(); ++i) {
+        const QMetaProperty property = meta->property(i);
+        QVERIFY2(property.hasNotifySignal(),
+                 qPrintable(QStringLiteral("property %1 has no NOTIFY signal")
+                                .arg(QString::fromLatin1(property.name()))));
+    }
+
+    QSignalSpy columnSpy(&grid, &DragGridWidget::columnCountChanged);
+    grid.setColumnCount(3);
+    QCOMPARE(columnSpy.count(), 1);
+    grid.setColumnCount(3);
+    QCOMPARE(columnSpy.count(), 1); // 同值不重复发
+    grid.setColumnCount(0);
+    QCOMPARE(columnSpy.count(), 2); // 钳位后是新值，必须发出
+    QCOMPARE(columnSpy.last().at(0).toInt(), 1);
+
+    QSignalSpy scaleSpy(&grid, &DragGridWidget::ghostScaleChanged);
+    grid.setGhostScale(5.0);
+    QCOMPARE(scaleSpy.count(), 1);
+    QCOMPARE(scaleSpy.last().at(0).toReal(), 3.0); // 发的是钳位后的值
+
+    QSignalSpy fillSpy(&grid, &DragGridWidget::fillIncompleteRowEnabledChanged);
+    QSignalSpy compatSpy(&grid, &DragGridWidget::compactWhenSparseEnabledChanged);
+    grid.setCompactWhenSparseEnabled(true);
+    QCOMPARE(fillSpy.count(), 1);
+    QCOMPARE(compatSpy.count(), 1); // 别名与主属性成对发出
+
+    QSignalSpy textSpy(&grid, &DragGridWidget::emptyTextChanged);
+    grid.setEmptyText(QStringLiteral("empty"));
+    grid.setEmptyText(QStringLiteral("empty"));
+    QCOMPARE(textSpy.count(), 1);
 }
 
 void TestDragGridWidget::fillIncompleteRowEnabled_roundTripAndCompat()

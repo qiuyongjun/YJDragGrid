@@ -100,7 +100,7 @@ A completed drag emits, in this order:
 
 ## Qt Properties
 
-`DragGridWidget` exposes the main configuration options as `Q_PROPERTY`, so they can be configured through Qt's property system:
+`DragGridWidget` exposes the main configuration options as `Q_PROPERTY`, so they can be configured and observed through Qt's property system. Every property has a `NOTIFY` signal, emitted with the clamped value that actually took effect and skipped when the assignment would not change the value. `compactWhenSparseEnabled` and `fillIncompleteRowEnabled` read the same underlying flag, so both notify signals fire together.
 
 - `columnCount`
 - `minimumCellSize`
