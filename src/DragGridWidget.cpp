@@ -163,9 +163,13 @@ DragGridWidget::~DragGridWidget()
     //（含 m_destructing 本身）已经结束生命周期，读它属于未定义行为。
     // 必须从"接收者"一侧断开：disconnect(this) 断开的是本对象作为发送者的连接，
     // 对 destroyed 回调完全无效——那样写等于没有防护。这里逐条按发送者断开。
+    // 按全部子控件而不是 m_gridLayout->widgets() 断开：宿主直接操纵布局
+    //（例如 layout()->takeAt()）摘走的控件已不在 widgets() 里，但仍是本对象的
+    // 子控件，同样会在析构时触发 destroyed 回调。
     m_destructing = true;
-    for (QWidget *managed : m_gridLayout->widgets()) {
-        disconnect(managed, nullptr, this, nullptr);
+    const QList<QWidget *> childWidgets = findChildren<QWidget *>();
+    for (QWidget *child : childWidgets) {
+        disconnect(child, nullptr, this, nullptr);
     }
     disconnect(m_scrollTimer, nullptr, this, nullptr);
 }
@@ -939,10 +943,17 @@ bool DragGridWidget::eventFilter(QObject *watched, QEvent *event)
 {
     // 卡片加入网格后才创建的子控件不会经过 insertWidget()，必须在这里补装过滤器。
     // 否则运行期构建的按钮会吞掉 Space，键盘拾取对该卡片失效。
-    if (event->type() == QEvent::ChildAdded) {
+    // 移出的子控件必须摘掉过滤器：重父化到卡片外之后它仍会被本网格截获方向键等。
+    // 直接销毁也会走 ChildRemoved，但此时控件已退化为 QObject（qobject_cast
+    // 返回空），不会去触碰正在析构的对象。
+    if (event->type() == QEvent::ChildAdded || event->type() == QEvent::ChildRemoved) {
         auto *childEvent = static_cast<QChildEvent *>(event);
         if (auto *childWidget = qobject_cast<QWidget *>(childEvent->child())) {
-            installDragKeyFilters(childWidget);
+            if (event->type() == QEvent::ChildAdded) {
+                installDragKeyFilters(childWidget);
+            } else {
+                removeDragKeyFilters(childWidget);
+            }
         }
         return QWidget::eventFilter(watched, event);
     }

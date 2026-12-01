@@ -60,6 +60,7 @@ private slots:
     void externalDelete_whenIdle_showsEmptyState();
     void removeWidget_betweenPressAndMove_doesNotEnterDrag();
     void destroyDuringDrag_doesNotCrash();
+    void destructor_afterDirectLayoutTakeAt_doesNotCrash();
     void placeholderOpacity_updatesPulseKeyframes();
     void zeroPlaceholderPulseDuration_skipsPulseAnimation();
     void mouseDrag_ghostSizeHonorsScale();
@@ -78,6 +79,7 @@ private slots:
     void escapeAfterExternalDelete_preservesOrder();
     void spaceInCardLineEdit_typesSpaceInsteadOfDragging();
     void nestedGrid_keepsKeyHandlingOnInnerGrid();
+    void keyFilters_removedWhenChildReparentedOutOfCard();
     void mousePressDuringKeyboardDrag_doesNotHideCard();
     void geometryAnimations_areReleasedAfterReorder();
     void spaceOnLateAddedCardButton_startsDrag();
@@ -1101,6 +1103,24 @@ void TestDragGridWidget::destroyDuringDrag_doesNotCrash()
     // 不调用 cancelDrag()/finishDrag()，直接离开作用域销毁容器。
 }
 
+void TestDragGridWidget::destructor_afterDirectLayoutTakeAt_doesNotCrash()
+{
+    // 特征测试：绕过网格 API 直接经 QLayout 摘走的控件已不受管控，
+    // 但仍是网格的子对象，析构时同样会触发它连到网格的 destroyed 回调。
+    // 析构必须从所有子控件上断开，而不是只断开 widgets() 里的受管控件。
+    // 正常构建观察不到差异，ASan/UBSan 构建才是判据。
+    auto *grid = new DragGridWidget;
+    auto *card = createItem(QStringLiteral("card"));
+    grid->addWidget(card);
+
+    QLayoutItem *item = grid->layout()->takeAt(0);
+    QVERIFY(item);
+    delete item;
+    QCOMPARE(grid->widgetCount(), 0);
+
+    delete grid;
+}
+
 void TestDragGridWidget::mouseDrag_ghostSizeHonorsScale()
 {
     // 特征测试：镜像的逻辑尺寸必须等于源控件尺寸 * ghostScale，与设备像素比无关。
@@ -1614,6 +1634,47 @@ void TestDragGridWidget::nestedGrid_keepsKeyHandlingOnInnerGrid()
     QTest::keyClick(innerFirst, Qt::Key_Return);
     QCoreApplication::processEvents();
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+}
+
+void TestDragGridWidget::keyFilters_removedWhenChildReparentedOutOfCard()
+{
+    // 回归测试：卡片内的子控件被重父化移出后，网格不得继续截获它的按键。
+    // 修复前过滤器一直留在控件上，拖拽进行中它的方向键仍会移动占位符。
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    prepareGrid(&grid, first, second);
+    grid.setDragEnabled(true);
+
+    // 卡片加入后再创建的子控件会经 ChildAdded 装上过滤器。
+    auto *child = new QWidget(second);
+    child->setGeometry(0, 0, 40, 40);
+    child->setFocusPolicy(Qt::StrongFocus);
+
+    QWidget externalParent;
+    child->setParent(&externalParent);
+
+    grid.activateWindow();
+    first->setFocus();
+    QCoreApplication::processEvents();
+
+    auto *layout = qobject_cast<YJDragGrid::DragGridLayout *>(grid.layout());
+    QVERIFY(layout);
+
+    QTest::keyClick(&grid, Qt::Key_Space);
+    QCoreApplication::processEvents();
+    QVERIFY(grid.isDragging());
+    const int placeholderBefore = layout->placeholderIndex();
+    QCOMPARE(placeholderBefore, 0);
+
+    // 直接投递给已移出卡片的控件：过滤器还在时，按键会被转交给网格。
+    QTest::keyClick(child, Qt::Key_Right);
+    QCoreApplication::processEvents();
+    QCOMPARE(layout->placeholderIndex(), placeholderBefore);
+
+    QTest::keyClick(&grid, Qt::Key_Escape);
+    QCoreApplication::processEvents();
+    QVERIFY(!grid.isDragging());
 }
 
 void TestDragGridWidget::mousePressDuringKeyboardDrag_doesNotHideCard()
