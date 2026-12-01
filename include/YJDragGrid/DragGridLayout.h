@@ -106,6 +106,11 @@ public:
     // 返回指定占位索引在当前布局中的几何矩形。
     QRect placeholderRectAt(int placeholderIndex) const;
 
+signals:
+    // 控件成为布局项时发出。QLayout::addWidget()、手工 addItem() 等所有入队路径
+    // 都会经过这里，容器层据此补建生命周期回调与按键过滤。
+    void widgetAdded(QWidget *widget);
+
 private:
     struct Item {
         QLayoutItem *layoutItem = nullptr;

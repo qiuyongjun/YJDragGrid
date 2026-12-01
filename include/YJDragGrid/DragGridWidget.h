@@ -10,6 +10,7 @@
 
 #include <YJDragGrid/YJDragGridGlobal.h>
 
+class QEvent;
 class QLabel;
 class QKeyEvent;
 class QMouseEvent;
@@ -225,6 +226,7 @@ signals:
     void dragFinished(QWidget *widget, int from, int to);
 
 protected:
+    bool event(QEvent *event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
@@ -250,6 +252,8 @@ private:
     void updateDragFeedback(const QPoint &cursorPos);
     // 控件被外部直接销毁时的清理入口，不触碰垂死的控件对象。
     void handleWidgetDestroyed(QObject *obj);
+    // 布局新增控件时的统一接线：destroyed 回调、按键过滤器、显示与空状态。
+    void handleLayoutWidgetAdded(QWidget *widget);
     // 启动拖拽；控件不在网格中时返回 false 且不改变拖拽状态。
     // mouseDrag 为 true 表示鼠标拖拽：抓取鼠标并启用边缘自动滚动；
     // 为 false 表示键盘拖拽。两条路径都会抓取键盘，保证拖拽期间按键投递到网格。

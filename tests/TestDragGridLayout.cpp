@@ -37,6 +37,7 @@ private slots:
     void placeholderRect_usesStretchedIncompleteRow();
     void externalDelete_removesItemAndKeepsLayoutUsable();
     void addItem_managesWidgetLifecycle();
+    void widgetAdded_coversAllInsertionPaths();
     void targetIndexAt_compensatesByCurrentPlaceholderIndex();
     void placeholderIndex_shiftsWhenItemBeforeSlotRemoved();
     void placeholderIndex_shiftsWhenItemRightAfterSlotRemoved();
@@ -917,6 +918,29 @@ void TestDragGridLayout::emptyLayout_prefersEmptyStateHeight()
     QVERIFY(layout.heightForWidth(400) > 0);
     QVERIFY(layout.heightForWidth(400) >= layout.minimumSize().height());
     QVERIFY(layout.sizeHint().height() > layout.minimumSize().height());
+}
+
+void TestDragGridLayout::widgetAdded_coversAllInsertionPaths()
+{
+    // 回归测试：所有入队路径都要发出 widgetAdded，容器层才能统一接线。
+    QWidget container;
+    auto *layout = new DragGridLayout(&container);
+    container.setLayout(layout);
+
+    QList<QWidget *> added;
+    QObject::connect(layout, &DragGridLayout::widgetAdded, &container,
+                     [&added](QWidget *widget) { added.append(widget); });
+
+    auto *viaInsert = new QWidget;
+    layout->addWidget(viaInsert); // 本类 addWidget → insertWidget
+    auto *viaBase = new QWidget;
+    static_cast<QLayout *>(layout)->addWidget(viaBase); // 基类非虚路径 → addItem
+
+    QCOMPARE(added.size(), 2);
+    QCOMPARE(added.at(0), viaInsert);
+    QCOMPARE(added.at(1), viaBase);
+
+    clearLayout(layout);
 }
 
 QTEST_MAIN(TestDragGridLayout)

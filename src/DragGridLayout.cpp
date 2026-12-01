@@ -56,7 +56,8 @@ void DragGridLayout::addItem(QLayoutItem *item)
     // 只会经过这里：必须补齐与 insertWidget 相同的生命周期管理，否则外部
     // 销毁后布局项残留、count() 虚高、m_ignoredWidget 比对失效。
     // spacer 等非控件项不在此列，仍按裸布局项对待。
-    if (QWidget *widget = item->widget()) {
+    QWidget *widget = item->widget();
+    if (widget) {
         if (indexOf(widget) != -1) {
             // 同一控件重复入队会留下两个指向它的布局项：count()/widgets() 出现
             // 重复项，而 removeDestroyedWidget() 只摘除首个匹配项，残留项会在
@@ -75,6 +76,9 @@ void DragGridLayout::addItem(QLayoutItem *item)
 
     m_items.append(Item{item, {}});
     invalidate();
+    if (widget) {
+        emit widgetAdded(widget);
+    }
 }
 
 void DragGridLayout::addWidget(QWidget *widget, Qt::Alignment alignment)
@@ -109,6 +113,7 @@ void DragGridLayout::insertWidget(int index, QWidget *widget, Qt::Alignment alig
     }
 
     invalidate();
+    emit widgetAdded(widget);
 }
 
 QLayoutItem *DragGridLayout::itemAt(int index) const
@@ -605,7 +610,14 @@ QRect DragGridLayout::cellRect(int index, const QRect &contentRect, int columns,
 
 void DragGridLayout::setWidgetGeometryAnimated(QWidget *widget, const QRect &target)
 {
-    if (!widget || widget->geometry() == target) {
+    if (!widget) {
+        return;
+    }
+
+    if (widget->geometry() == target) {
+        // 已到位也不能直接返回：可能仍有动画在跑向旧目标，停掉它，
+        // 否则控件会继续滑向过期几何。
+        stopAnimationForWidget(widget);
         return;
     }
 

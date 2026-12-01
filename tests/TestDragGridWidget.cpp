@@ -3,6 +3,7 @@
 #include <QCursor>
 #include <QFrame>
 #include <QGraphicsOpacityEffect>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLayout>
 #include <QLineEdit>
@@ -13,6 +14,7 @@
 #include <QScrollBar>
 #include <QSignalSpy>
 #include <QScrollArea>
+#include <QSlider>
 #include <QSpacerItem>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -78,6 +80,10 @@ private slots:
     void externalDeleteBeforePlaceholder_keepsDropSlot();
     void escapeAfterExternalDelete_preservesOrder();
     void spaceInCardLineEdit_typesSpaceInsteadOfDragging();
+    void spaceOnCardSlider_doesNotStartDrag();
+    void layoutAddedWidget_usesManagedWiring();
+    void layoutAddedWidget_destroyedDuringDrag_cleansUp();
+    void hideDuringDrag_cancelsDrag();
     void nestedGrid_keepsKeyHandlingOnInnerGrid();
     void keyFilters_removedWhenChildReparentedOutOfCard();
     void mousePressDuringKeyboardDrag_doesNotHideCard();
@@ -2231,6 +2237,173 @@ void TestDragGridWidget::setScrollArea_overridesParentChain()
     // 否则想关掉自动滚动的项目只能靠给滚动区改名来规避。
     grid->setScrollArea(nullptr);
     QVERIFY(grid->scrollArea() == nullptr);
+}
+
+void TestDragGridWidget::spaceOnCardSlider_doesNotStartDrag()
+{
+    // 特征测试：焦点在卡片内滑块上时，Space 不得拾取卡片。
+    // 滑块不消费 Space，按键会沿父链传播；豁免若只写在事件过滤器里，
+    // 传播到卡片/网格时 watched 已不是滑块，仍会误触发键盘拖拽。
+    DragGridWidget grid;
+    auto *card = new QWidget;
+    card->setObjectName(QStringLiteral("card"));
+    card->setMinimumSize(100, 100);
+    card->resize(100, 100);
+    auto *cardLayout = new QVBoxLayout(card);
+    auto *slider = new QSlider(Qt::Horizontal, card);
+    cardLayout->addWidget(slider);
+
+    auto *second = createItem(QStringLiteral("second"));
+    prepareGrid(&grid, card, second);
+    grid.setDragEnabled(true);
+    grid.activateWindow();
+
+    slider->setFocus();
+    QCoreApplication::processEvents();
+    QCOMPARE(QApplication::focusWidget(), static_cast<QWidget *>(slider));
+
+    int startedCount = 0;
+    connect(&grid, &DragGridWidget::dragStarted, this, [&startedCount](QWidget *) {
+        ++startedCount;
+    });
+
+    // 模拟从滑块沿父链传播出来的 Space：过滤器在卡片上执行，焦点仍停在滑块。
+    QKeyEvent spacePress(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier);
+    QCoreApplication::sendEvent(card, &spacePress);
+    QCoreApplication::processEvents();
+
+    QCOMPARE(startedCount, 0);
+    QVERIFY(!grid.isDragging());
+    QVERIFY(!grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
+}
+
+void TestDragGridWidget::layoutAddedWidget_usesManagedWiring()
+{
+    // 回归测试：直接经 QLayout::addWidget() 入队的卡片也必须接上容器层接线，
+    // 否则卡片内按钮会吞掉 Space、外部销毁后空状态也不会刷新。
+    DragGridWidget grid;
+    grid.setColumnCount(1);
+    grid.setMinimumCellSize(QSize(120, 120));
+    grid.setAnimationDuration(0);
+    grid.resize(180, 180);
+    grid.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&grid));
+
+    auto *card = new QWidget;
+    card->setObjectName(QStringLiteral("layoutCard"));
+    auto *cardLayout = new QVBoxLayout(card);
+    auto *button = new QPushButton(QStringLiteral("close"), card);
+    cardLayout->addWidget(button);
+
+    grid.layout()->addWidget(card);
+    grid.layout()->activate();
+    QCoreApplication::processEvents();
+    QCOMPARE(grid.widgets().size(), 1);
+    QVERIFY(card->isVisible());
+
+    grid.setDragEnabled(true);
+    grid.activateWindow();
+    button->setFocus();
+    QCoreApplication::processEvents();
+    QCOMPARE(QApplication::focusWidget(), static_cast<QWidget *>(button));
+
+    int startedCount = 0;
+    connect(&grid, &DragGridWidget::dragStarted, this, [&startedCount](QWidget *) {
+        ++startedCount;
+    });
+    QTest::keyClick(button, Qt::Key_Space);
+    QCoreApplication::processEvents();
+    QCOMPARE(startedCount, 1);
+    QVERIFY(grid.isDragging());
+
+    QTest::keyClick(&grid, Qt::Key_Escape);
+    QCoreApplication::processEvents();
+    QVERIFY(!grid.isDragging());
+
+    // destroyed 回调同样生效：外部销毁最后一张卡片后空状态立即出现。
+    delete card;
+    QCoreApplication::processEvents();
+    auto *emptyLabel = grid.findChild<QLabel *>(QStringLiteral("GridEmptyState"));
+    QVERIFY(emptyLabel);
+    QVERIFY(emptyLabel->isVisible());
+}
+
+void TestDragGridWidget::layoutAddedWidget_destroyedDuringDrag_cleansUp()
+{
+    // 回归测试：拖拽中直接销毁经 layout()->addWidget() 加入的卡片，
+    // 必须静默结束拖拽；此前没有 destroyed 接线，松手会解引用悬垂指针。
+    DragGridWidget grid;
+    grid.setColumnCount(2);
+    grid.setMinimumCellSize(QSize(100, 100));
+    grid.setAnimationDuration(0);
+    grid.resize(260, 140);
+    grid.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&grid));
+
+    auto *managed = createItem(QStringLiteral("managed"));
+    grid.addWidget(managed);
+
+    auto *direct = createItem(QStringLiteral("direct"));
+    grid.layout()->addWidget(direct);
+    grid.layout()->activate();
+    QCoreApplication::processEvents();
+    QVERIFY(direct->isVisible());
+    grid.setDragEnabled(true);
+
+    const QPoint pressPos = direct->geometry().center();
+    beginMouseDrag(&grid, pressPos, pressPos + QPoint(20, 0));
+    QVERIFY(grid.isDragging());
+
+    int canceledCount = 0;
+    connect(&grid, &DragGridWidget::dragCanceled, this, [&canceledCount]() {
+        ++canceledCount;
+    });
+
+    delete direct;
+    QCoreApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+    QVERIFY(!grid.isDragging());
+    QCOMPARE(canceledCount, 0); // 外部销毁按公开契约静默清理
+    QCOMPARE(grid.widgets().size(), 1);
+    QVERIFY(!grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
+
+    // 松手不得再触碰已销毁对象。
+    sendMouseToGrid(&grid, QEvent::MouseButtonRelease, pressPos, Qt::LeftButton, Qt::NoButton);
+    QCoreApplication::processEvents();
+    QCOMPARE(grid.widgets().size(), 1);
+}
+
+void TestDragGridWidget::hideDuringDrag_cancelsDrag()
+{
+    // 回归测试：拖拽中容器被隐藏后收不到鼠标释放，必须按取消收尾，
+    // 否则卡片会一直保持隐藏、占位符残留。
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    prepareGrid(&grid, first, second);
+    grid.setDragEnabled(true);
+
+    beginMouseDrag(&grid, first->geometry().center(), second->geometry().center());
+    QVERIFY(grid.isDragging());
+
+    int canceledCount = 0;
+    connect(&grid, &DragGridWidget::dragCanceled, this, [&canceledCount]() {
+        ++canceledCount;
+    });
+
+    grid.hide();
+    QCoreApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+    QCOMPARE(canceledCount, 1);
+    QVERIFY(!grid.isDragging());
+    QVERIFY(!first->isHidden());
+    QVERIFY(!grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
+
+    grid.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&grid));
+    QVERIFY(first->isVisible());
 }
 
 QTEST_MAIN(TestDragGridWidget)

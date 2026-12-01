@@ -90,6 +90,13 @@ elseif(NOT DEFINED QT_VERSION_MAJOR)
 endif()
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets)
 
+# 宿主直接 find_package(Qt6 ...) / find_package(Qt5 ...) 时不会定义 QT_VERSION
+# （那是 QT 分发包的变量），而示例工程用它判断 Qt 版本。按已选定的主版本兜底，
+# 避免子目录构建里未定义变量展开成 `if(VERSION_LESS 6.1.0)` 的语法错误。
+if(NOT DEFINED QT_VERSION AND DEFINED Qt${QT_VERSION_MAJOR}_VERSION)
+    set(QT_VERSION ${Qt${QT_VERSION_MAJOR}_VERSION})
+endif()
+
 if(YJDRAGGRID_BUILD_TESTS)
     find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Test)
 endif()

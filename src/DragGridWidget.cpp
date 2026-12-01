@@ -111,6 +111,12 @@ DragGridWidget::DragGridWidget(QWidget *parent)
 
     connect(m_scrollTimer, &QTimer::timeout, this, &DragGridWidget::slot_scrollTimer_timeOut);
 
+    // 布局是所有控件的唯一入口：直接经 QLayout::addWidget()/addItem() 加入的卡片
+    // 也要接上 destroyed 回调、按键过滤器与空状态刷新，不能只覆盖 addWidget() 路径。
+    // 放到成员初始化之后连接，处理器被触发时占位符、空状态等对象已经就绪。
+    connect(m_gridLayout, &DragGridLayout::widgetAdded,
+            this, &DragGridWidget::handleLayoutWidgetAdded);
+
     updateEmptyState();
 }
 
@@ -167,6 +173,13 @@ DragGridWidget::~DragGridWidget()
     //（例如 layout()->takeAt()）摘走的控件已不在 widgets() 里，但仍是本对象的
     // 子控件，同样会在析构时触发 destroyed 回调。
     m_destructing = true;
+    // 拖拽仍在进行时先收掉占位状态与抓取：~QWidget 后段会处理子控件与窗口状态，
+    // 那时成员已销毁，事件处理器不能再进入拖拽逻辑。
+    if (m_dragState == DragState::Dragging) {
+        m_gridLayout->setIgnoredWidget(nullptr);
+        m_gridLayout->setPlaceholderIndex(-1);
+        cleanupDragUi();
+    }
     const QList<QWidget *> childWidgets = findChildren<QWidget *>();
     for (QWidget *child : childWidgets) {
         disconnect(child, nullptr, this, nullptr);
@@ -193,14 +206,24 @@ void DragGridWidget::insertWidget(int index, QWidget *widget)
             ? m_gridLayout->indexOf(currentWidgets.at(widgetIndex))
             : m_gridLayout->count();
 
-    // 布局先连接 destroyed（其回调先摘除布局项）；本类回调后连接、后执行，
-    // 执行时 count() 已不含被销毁控件，空状态刷新才能得到准确结果。
+    // 入队后的接线由 widgetAdded 处理器统一完成，覆盖 addWidget() 与直接操作
+    // layout()->addWidget()/addItem() 两条路径。
     m_gridLayout->insertWidget(layoutIndex, widget);
+}
 
-    // 控件被外部直接销毁时安全终止拖拽，避免 m_draggedWidget / m_pressWidget 悬垂。
-    connect(widget, &QObject::destroyed, this, [this](QObject *obj) {
-        handleWidgetDestroyed(obj);
-    });
+void DragGridWidget::handleLayoutWidgetAdded(QWidget *widget)
+{
+    if (!widget) {
+        return;
+    }
+
+    // 同一控件可能先被摘出布局再重新入队：UniqueConnection 只保证本类的回调
+    // 不重复，不会误删宿主自己连到网格上的 destroyed 连接。
+    removeDragKeyFilters(widget);
+    // 布局侧的 destroyed 回调先连接、先执行；本类回调在布局项摘除后运行，
+    // 空状态刷新读到的才是准确数量。
+    connect(widget, &QObject::destroyed, this, &DragGridWidget::handleWidgetDestroyed,
+            Qt::UniqueConnection);
 
     // 卡片内部的按钮等控件会先截获按键，必须统一转交给网格的拖拽状态机。
     installDragKeyFilters(widget);
@@ -992,6 +1015,17 @@ bool DragGridWidget::eventFilter(QObject *watched, QEvent *event)
     return QWidget::eventFilter(watched, event);
 }
 
+bool DragGridWidget::event(QEvent *event)
+{
+    // 容器被隐藏后收不到鼠标释放，拖拽必须就地收尾。析构阶段不再处理：
+    // 此时本类成员已结束生命周期，~QWidget 处理窗口状态时可能再次进入这里。
+    if (!m_destructing && event->type() == QEvent::Hide
+        && m_dragState == DragState::Dragging) {
+        cancelDrag();
+    }
+    return QWidget::event(event);
+}
+
 void DragGridWidget::installDragKeyFilters(QWidget *root)
 {
     if (!root) {
@@ -1104,6 +1138,12 @@ void DragGridWidget::startKeyboardDrag()
     // 焦点已经移出网格时它会给出过期结果，导致按 Space 拾取到错误的卡片。
     QWidget *focus = QApplication::focusWidget();
     if (!focus || (focus != this && !isAncestorOf(focus))) {
+        return;
+    }
+
+    // eventFilter 的 Space 豁免只覆盖首次投递：滑块、滚动区等不消费 Space 时，
+    // 未接受的按键会沿父链传播到网格，必须在拾取入口按当前焦点再判一次。
+    if (spaceBelongsToFocusWidget(focus)) {
         return;
     }
 
@@ -1222,6 +1262,14 @@ void DragGridWidget::movePlaceholderByKey(int key)
 
 void DragGridWidget::cleanupDragUi()
 {
+    // 先回到 Idle 再归还抓取：归还抓取可能触发同步事件，处理器若读到仍在
+    // Dragging 会重入 cancelDrag。
+    m_dragState = DragState::Idle;
+    m_pressWidget = nullptr;
+    m_draggedWidget = nullptr;
+    m_dragPointOffset = QPoint();
+    m_dragGhostCursorOffset = QPoint();
+
     m_scrollTimer->stop();
     m_dragScrollArea = nullptr;
     clearDragGhost();
@@ -1240,12 +1288,6 @@ void DragGridWidget::cleanupDragUi()
     if (keyboardGrabber() == this) {
         releaseKeyboard();
     }
-
-    m_dragState = DragState::Idle;
-    m_pressWidget = nullptr;
-    m_draggedWidget = nullptr;
-    m_dragPointOffset = QPoint();
-    m_dragGhostCursorOffset = QPoint();
 }
 
 void DragGridWidget::cancelDrag()
