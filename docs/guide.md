@@ -71,7 +71,7 @@ grid->setDragHandleProvider([](QWidget *card) -> QWidget * {
 - `void orderUpdated(const QList<QWidget *> &widgets)` — 重排导致顺序变化后发出完整顺序。
 - `void dragStarted(QWidget *)` / `void dragPlaceholderChanged(int)` / `void dragCanceled()` / `void dragFinished(QWidget *, int from, int to)` — 拖拽生命周期信号，顺序与语义见 [api.md](api.md)。
 - `QWidget *widgetAt(int index)` / `int indexOf(const QWidget *)` — 按 `widgets()` 顺序查询控件与它的索引。
-- `bool moveWidget(int from, int to)` — 程序化重排到最终位置；索引越界或位置未变返回 `false`，拖动中调用会先取消当前拖拽，成功后发出重排信号。
+- `bool moveWidget(int from, int to)` — 程序化重排到最终位置；索引越界或位置未变返回 `false`，拖动中调用会先取消当前拖拽，取消后按原卡片身份重新定位（卡片已被移除则返回 `false`），成功后发出重排信号。
 - `int dragThreshold() / void setDragThreshold(int)` — 触发拖拽的按压移动阈值（像素，默认 6）。
 - `qreal ghostScale() / void setGhostScale(qreal)` — 拖拽镜像缩放比例（默认 1.05，取值 1.0–3.0）。
 - `int animationDuration() / void setAnimationDuration(int)` — 布局过渡动画时长，单位毫秒（默认 200）。

@@ -90,7 +90,9 @@ public:
     int indexOf(const QWidget *widget) const;
     // 按 widgets() 顺序把控件从 from 移到 to（移动后的最终位置）；from 或 to
     // 越界、位置未变化时返回 false 且不改动任何状态。成功移动前会先取消当前拖拽，
-    // 并与拖拽重排一样发出 itemMoved / orderUpdated / orderChanged。
+    // 取消后按原卡片身份重新定位：dragCanceled() 槽函数增删或重排卡片导致原卡片
+    // 或目标卡片已不在网格时返回 false；成功时与拖拽重排一样发出 itemMoved /
+    // orderUpdated / orderChanged。
     bool moveWidget(int from, int to);
 
     // 返回单元格最小尺寸。

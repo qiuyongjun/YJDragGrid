@@ -20,6 +20,7 @@
 #include <QPainter>
 #include <QPalette>
 #include <QPixmap>
+#include <QPointer>
 #include <QPropertyAnimation>
 #include <QResizeEvent>
 #include <QScrollBar>
@@ -428,14 +429,10 @@ bool DragGridWidget::moveWidget(int from, int to)
         return false;
     }
 
-    QWidget *widget = current.at(from);
-    QWidget *anchor = current.at(targetIndex);
-    // moveItem() 的目标索引是"移动后的最终位置"，与目标控件当前所在槽位等价。
-    const int layoutFrom = m_gridLayout->indexOf(widget);
-    const int layoutTo = m_gridLayout->indexOf(anchor);
-    if (layoutFrom < 0 || layoutTo < 0) {
-        return false;
-    }
+    // 按控件身份而不是索引跨过取消流程：cancelDrag() 会同步发 dragCanceled()，
+    // 槽函数可能增删或重排卡片，取消前缓存的索引在信号之后不再可信。
+    const QPointer<QWidget> widget = current.at(from);
+    const QPointer<QWidget> anchor = current.at(targetIndex);
 
     // 与拖拽落位同等对待：占位槽会跟着布局项移动，残留的占位索引会指向错误槽位。
     if (m_dragState == DragState::Dragging) {
@@ -443,6 +440,25 @@ bool DragGridWidget::moveWidget(int from, int to)
     }
     m_dragState = DragState::Idle;
     m_pressWidget = nullptr;
+
+    // dragCanceled() 之后按原卡片重新定位；任一卡片已被移除就放弃，
+    // 否则过期索引会移动错误的控件，发出的索引信号也和实际顺序对不上。
+    if (!widget || !anchor) {
+        return false;
+    }
+    const QList<QWidget *> resolved = widgets();
+    const int resolvedFrom = resolved.indexOf(widget.data());
+    const int resolvedTo = resolved.indexOf(anchor.data());
+    if (resolvedFrom < 0 || resolvedTo < 0) {
+        return false;
+    }
+
+    // moveItem() 的目标索引是"移动后的最终位置"，与目标控件当前所在槽位等价。
+    const int layoutFrom = m_gridLayout->indexOf(widget.data());
+    const int layoutTo = m_gridLayout->indexOf(anchor.data());
+    if (layoutFrom < 0 || layoutTo < 0) {
+        return false;
+    }
 
     if (!m_gridLayout->moveItem(layoutFrom, layoutTo)) {
         return false;
@@ -453,7 +469,7 @@ bool DragGridWidget::moveWidget(int from, int to)
     updateGeometry();
 
     // 程序化重排与用户重排发同一组信号，业务层的持久化逻辑无需分支。
-    emit itemMoved(from, targetIndex);
+    emit itemMoved(resolvedFrom, resolvedTo);
     emit orderUpdated(widgets());
     emit orderChanged();
     return true;

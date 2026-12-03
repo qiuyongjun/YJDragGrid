@@ -97,6 +97,8 @@ private slots:
     void moveWidget_reordersAndEmits();
     void moveWidget_skipsNonWidgetItems();
     void moveWidget_duringDrag_cancelsDrag();
+    void moveWidget_canceledSlotReorders_movesOriginalCards();
+    void moveWidget_canceledSlotRemovesAnchor_returnsFalse();
     void dragSignals_reportFinishedDrag();
     void dragSignals_reportCanceledDrag();
     void dragHandleProvider_resolvesPerCard();
@@ -2051,6 +2053,76 @@ void TestDragGridWidget::moveWidget_duringDrag_cancelsDrag()
     QCOMPARE(objectNames(grid.widgets()), QStringList({QStringLiteral("second"),
                                                        QStringLiteral("third"),
                                                        QStringLiteral("first")}));
+}
+
+void TestDragGridWidget::moveWidget_canceledSlotReorders_movesOriginalCards()
+{
+    // 回归测试：cancelDrag() 同步发出 dragCanceled()，槽函数重排卡片后，
+    // moveWidget() 必须按原卡片身份重新定位，不能沿用取消前缓存的布局索引。
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    auto *third = createItem(QStringLiteral("third"));
+    prepareGrid(&grid, first, second, third);
+    grid.setDragEnabled(true);
+
+    QSignalSpy movedSpy(&grid, &DragGridWidget::itemMoved);
+    QSignalSpy orderSpy(&grid, &DragGridWidget::orderChanged);
+
+    int canceledCount = 0;
+    connect(&grid, &DragGridWidget::dragCanceled, this, [&]() {
+        ++canceledCount;
+        // 把 third 提到最前：second/third 的索引整体后移，取消前的索引全部过期。
+        QVERIFY(grid.moveWidget(2, 0));
+    });
+
+    beginMouseDrag(&grid, first->geometry().center(), third->geometry().center());
+    QVERIFY(grid.isDragging());
+
+    // 期望：first 仍移动到 third（目标卡片）当前的槽位。
+    QVERIFY(grid.moveWidget(0, 2));
+    QCoreApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+    QCOMPARE(canceledCount, 1);
+    QCOMPARE(objectNames(grid.widgets()), QStringList({QStringLiteral("first"),
+                                                       QStringLiteral("third"),
+                                                       QStringLiteral("second")}));
+    // 槽函数内一次、本次调用一次；本次的索引按取消后的控件序报告：first 从 1 到 0。
+    QCOMPARE(movedSpy.count(), 2);
+    QCOMPARE(movedSpy.last().at(0).toInt(), 1);
+    QCOMPARE(movedSpy.last().at(1).toInt(), 0);
+    QCOMPARE(orderSpy.count(), 2);
+}
+
+void TestDragGridWidget::moveWidget_canceledSlotRemovesAnchor_returnsFalse()
+{
+    // 目标卡片在 dragCanceled() 槽里被移除：moveWidget() 必须放弃，
+    // 不能用过期索引改写剩下的卡片顺序，也不能发出重排信号。
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    auto *third = createItem(QStringLiteral("third"));
+    prepareGrid(&grid, first, second, third);
+    grid.setDragEnabled(true);
+
+    QSignalSpy movedSpy(&grid, &DragGridWidget::itemMoved);
+    QSignalSpy orderSpy(&grid, &DragGridWidget::orderChanged);
+
+    connect(&grid, &DragGridWidget::dragCanceled, this, [&]() {
+        grid.removeWidget(third);
+        delete third;
+    });
+
+    beginMouseDrag(&grid, first->geometry().center(), third->geometry().center());
+    QVERIFY(grid.isDragging());
+
+    QVERIFY(!grid.moveWidget(0, 2));
+
+    QCOMPARE(objectNames(grid.widgets()), QStringList({QStringLiteral("first"),
+                                                       QStringLiteral("second")}));
+    QCOMPARE(movedSpy.count(), 0);
+    QCOMPARE(orderSpy.count(), 0);
 }
 
 void TestDragGridWidget::dragSignals_reportFinishedDrag()

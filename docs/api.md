@@ -28,7 +28,7 @@ This document describes the public behavior of `YJDragGrid::DragGridWidget` and 
 - `indexOf(widget)` returns the `widgets()` index of a widget, or `-1`. Non-widget layout items never affect this index.
 - Both build the widget list on every call, so a loop that walks the whole grid should take one `widgets()` snapshot instead of calling them per index.
 - `moveWidget(from, to)` moves a widget to its final position in `widgets()` order. Both indices must be existing positions: out-of-range values return `false` instead of being clamped, so a caller's index bug cannot silently degrade into "move to the end". A move that would not change the position returns `false` and changes nothing.
-- `moveWidget()` behaves like a user reorder as far as signals are concerned: a successful move cancels an active drag first (emitting the usual `dragCanceled()`), then emits `itemMoved`, `orderUpdated` and `orderChanged`. A rejected call changes nothing, including the drag state.
+- `moveWidget()` behaves like a user reorder as far as signals are concerned: a successful move cancels an active drag first (emitting the usual `dragCanceled()`), then emits `itemMoved`, `orderUpdated` and `orderChanged`. Because `dragCanceled()` slots may add, remove or reorder cards, the move is re-resolved by card identity after the cancel: if the original card or the target card is no longer in the grid, the call returns `false` and no reorder signals are emitted. Calls rejected up front (out-of-range indices or an unchanged position) change nothing, including the drag state.
 
 ## Dragging
 

@@ -71,7 +71,7 @@ See the [API contract](api.md) for the public behavior.
 - `void orderUpdated(const QList<QWidget *> &widgets)` — Signal emitted with the complete order after a reorder that changes the order.
 - `void dragStarted(QWidget *)` / `void dragPlaceholderChanged(int)` / `void dragCanceled()` / `void dragFinished(QWidget *, int from, int to)` — Drag lifecycle signals; see [api.md](api.md) for ordering and semantics.
 - `QWidget *widgetAt(int index)` / `int indexOf(const QWidget *)` — Look up a widget and its index in `widgets()` order.
-- `bool moveWidget(int from, int to)` — Reorder a widget to its final position; out-of-range indices or a no-op move return `false`. An active drag is canceled first, and reorder signals are emitted on success.
+- `bool moveWidget(int from, int to)` — Reorder a widget to its final position; out-of-range indices or a no-op move return `false`. An active drag is canceled first and the move is then re-resolved by card identity (`false` if either card is gone); reorder signals are emitted on success.
 - `int dragThreshold() / void setDragThreshold(int)` — Pixel distance before a press becomes a drag (default 6).
 - `qreal ghostScale() / void setGhostScale(qreal)` — Scale factor of the drag ghost (default 1.05, clamped to 1.0–3.0).
 - `int animationDuration() / void setAnimationDuration(int)` — Layout transition duration in milliseconds (default 200).
