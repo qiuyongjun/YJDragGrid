@@ -106,7 +106,7 @@ The Qt location is read from the `QTDIR` environment variable; otherwise pass `-
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
-ctest --test-dir build --output-on-failure
+ctest --test-dir build --output-on-failure -C Release
 ```
 
 A manual build puts the demo in `build/examples/basic/`, plus a `Release/` level with multi-config generators. On Windows, if the Qt DLLs are not found, add `%QTDIR%\bin` to `PATH` before running.
@@ -122,11 +122,11 @@ cmake --install build --prefix /path/to/install
 ```
 
 ```cmake
-find_package(YJDragGrid 0.6 CONFIG REQUIRED)
+find_package(YJDragGrid 0.7 CONFIG REQUIRED)
 target_link_libraries(YourApp PRIVATE YJDragGrid::YJDragGrid)
 ```
 
-During 0.x only the same minor version is accepted (`find_package(YJDragGrid 0.5)` will not resolve to 0.6); from 1.0 on, compatibility follows the major version.
+During 0.x only the same minor version is accepted (`find_package(YJDragGrid 0.6)` will not resolve to 0.7); from 1.0 on, compatibility follows the major version.
 
 ### add_subdirectory
 

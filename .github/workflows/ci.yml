@@ -69,6 +69,56 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: ./build/consumer/YJDragGridConsumer
 
+      # add_subdirectory 集成：宿主先选定 Qt，库必须跟随宿主已建出的 Qt 目标。
+      # YJDRAGGRID_IS_TOP_LEVEL=OFF 的路径此前没有 CI 覆盖；Ubuntu 的 Qt5/Qt6
+      # 两个矩阵组合各跑一次，两条分支都验。
+      - name: Build subdirectory integration (Unix)
+        if: runner.os == 'Linux'
+        run: |
+          cmake -S tests/subdirectory -B build/subdirectory -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/subdirectory --config Release
+
+      - name: Run subdirectory integration (Unix)
+        if: runner.os == 'Linux'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ./build/subdirectory/YJDragGridSubdirectoryConsumer
+
+      # 自定义安装目录只影响导出接口与 install(DESTINATION) 的一致性，与平台
+      # 无关，Ubuntu + Qt6 跑一次即可；默认安装目录覆盖不到这条分支。
+      - name: Configure custom include dir (Unix)
+        if: runner.os == 'Linux' && matrix.qt-version == '6.8.0'
+        run: >
+          cmake -S . -B build-custom-include -DCMAKE_BUILD_TYPE=Release
+          -DYJDRAGGRID_BUILD_TESTS=OFF -DYJDRAGGRID_BUILD_EXAMPLES=OFF
+          -DCMAKE_INSTALL_PREFIX="${{ github.workspace }}/build-custom-include/install"
+          -DCMAKE_INSTALL_INCLUDEDIR=custom/include
+
+      - name: Build custom include dir (Unix)
+        if: runner.os == 'Linux' && matrix.qt-version == '6.8.0'
+        run: cmake --build build-custom-include --config Release
+
+      - name: Install custom include dir (Unix)
+        if: runner.os == 'Linux' && matrix.qt-version == '6.8.0'
+        run: cmake --install build-custom-include
+
+      - name: Configure installed consumer (custom include dir, Unix)
+        if: runner.os == 'Linux' && matrix.qt-version == '6.8.0'
+        run: >
+          cmake -S tests/consumer -B build-custom-include/consumer
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_PREFIX_PATH="${{ github.workspace }}/build-custom-include/install"
+
+      - name: Build installed consumer (custom include dir, Unix)
+        if: runner.os == 'Linux' && matrix.qt-version == '6.8.0'
+        run: cmake --build build-custom-include/consumer --config Release
+
+      - name: Run installed consumer (custom include dir, Unix)
+        if: runner.os == 'Linux' && matrix.qt-version == '6.8.0'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ./build-custom-include/consumer/YJDragGridConsumer
+
       - name: Configure (Windows)
         if: runner.os == 'Windows'
         run: cmake -S . -B build -DYJDRAGGRID_BUILD_DEMO=OFF
@@ -108,6 +158,47 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: ctest --test-dir build --output-on-failure -C Release
+
+  # 双 Qt 共存：宿主显式选择 Qt5（find_package(Qt5 ...) 不会定义
+  # QT_VERSION_MAJOR），机器上同时可发现 Qt6。库必须跟随宿主已建出的
+  # Qt5::Widgets，而不是按 find_package(QT NAMES Qt6 Qt5) 的最新优先规则改链
+  # Qt6——那会让两套 Qt 进入同一个可执行文件。consumer 的编译期断言钉住实际
+  # 使用的头文件主版本；单 Qt 安装的矩阵覆盖不到这条分支。
+  subdirectory-dual-qt:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Qt 5
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '5.15.2'
+          cache: true
+
+      - name: Install Qt 6
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.0'
+          cache: true
+
+      - name: Configure dual-Qt subdirectory host
+        run: >
+          cmake -S tests/subdirectory -B build/dualqt
+          -DCMAKE_BUILD_TYPE=Release
+          -DYJDRAGGRID_SUBDIRECTORY_QT=5
+          -DCMAKE_PREFIX_PATH="$RUNNER_TOOL_CACHE/Qt/5.15.2/gcc_64;$RUNNER_TOOL_CACHE/Qt/6.8.0/gcc_64"
+
+      - name: Build dual-Qt subdirectory host
+        run: cmake --build build/dualqt --config Release
+
+      # Qt6 的安装步骤会覆盖 QT_PLUGIN_PATH；运行的是 Qt5 可执行文件，
+      # 必须显式指回 Qt5 的插件目录。
+      - name: Run dual-Qt subdirectory consumer
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_PLUGIN_PATH: ${{ runner.tool_cache }}/Qt/5.15.2/gcc_64/plugins
+        run: ./build/dualqt/YJDragGridSubdirectoryConsumer
 
   # 示例程序不属于库的构建产物，但它是 dragHandle / QScrollArea 唯一的集成样例。
   # 单独跑一个 job，避免示例随 API 演进而无人编译。

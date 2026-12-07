@@ -106,7 +106,7 @@ Qt 路径从 `QTDIR` 环境变量读取；未设置时改用 `-DCMAKE_PREFIX_PAT
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
-ctest --test-dir build --output-on-failure
+ctest --test-dir build --output-on-failure -C Release
 ```
 
 手工构建的示例程序位于 `build/examples/basic/`，多配置生成器下再进一层 `Release/`。Windows 上提示找不到 Qt DLL 时，把 `%QTDIR%\bin` 加入 `PATH` 后再运行。
@@ -122,11 +122,11 @@ cmake --install build --prefix /path/to/install
 ```
 
 ```cmake
-find_package(YJDragGrid 0.6 CONFIG REQUIRED)
+find_package(YJDragGrid 0.7 CONFIG REQUIRED)
 target_link_libraries(YourApp PRIVATE YJDragGrid::YJDragGrid)
 ```
 
-0.x 期间只接受同一个次版本（`find_package(YJDragGrid 0.5)` 不会接受 0.6），1.0 之后恢复按主版本兼容。
+0.x 期间只接受同一个次版本（`find_package(YJDragGrid 0.6)` 不会接受 0.7），1.0 之后恢复按主版本兼容。
 
 ### add_subdirectory
 

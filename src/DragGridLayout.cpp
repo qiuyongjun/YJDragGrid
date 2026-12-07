@@ -4,6 +4,7 @@
 #include <QLayoutItem>
 #include <QMargins>
 #include <QPropertyAnimation>
+#include <QSizePolicy>
 #include <QStyle>
 #include <QWidget>
 #include <QWidgetItem>
@@ -19,6 +20,37 @@ namespace {
 // 只抬高"建议尺寸"，minimumSize() 仍返回 0，容器依旧可以被压缩。
 constexpr int kEmptyStateHintHeight = 120;
 
+// 隐藏控件的“可见口径”最小尺寸。
+// QWidgetItem::minimumSize() 对隐藏控件返回 0；拖拽中被拖卡片恰好会被隐藏，
+// 若它独占最大尺寸约束，单元格、行高、占位符与滚动范围都会随之收缩。
+// 这里按 qSmartMinSize 的公开口径（sizeHint / minimumSizeHint / minimumSize /
+// maximumSize / sizePolicy）补算，让约束不随隐藏消失。
+QSize visibleMinimumSizeForHiddenWidget(const QWidget *widget)
+{
+    const QSizePolicy policy = widget->sizePolicy();
+    QSize size(0, 0);
+
+    if (policy.horizontalPolicy() != QSizePolicy::Ignored) {
+        size.setWidth(policy.horizontalPolicy() & QSizePolicy::ShrinkFlag
+                ? widget->minimumSizeHint().width()
+                : qMax(widget->sizeHint().width(), widget->minimumSizeHint().width()));
+    }
+    if (policy.verticalPolicy() != QSizePolicy::Ignored) {
+        size.setHeight(policy.verticalPolicy() & QSizePolicy::ShrinkFlag
+                ? widget->minimumSizeHint().height()
+                : qMax(widget->sizeHint().height(), widget->minimumSizeHint().height()));
+    }
+
+    size = size.boundedTo(widget->maximumSize());
+    if (widget->minimumSize().width() > 0) {
+        size.setWidth(widget->minimumSize().width());
+    }
+    if (widget->minimumSize().height() > 0) {
+        size.setHeight(widget->minimumSize().height());
+    }
+    return size.expandedTo(QSize(0, 0));
+}
+
 } // namespace
 
 DragGridLayout::DragGridLayout(QWidget *parent)
@@ -28,6 +60,9 @@ DragGridLayout::DragGridLayout(QWidget *parent)
 
 DragGridLayout::~DragGridLayout()
 {
+    // 布局拆解属于宿主析构流程，此时再发 widgetRemoved 只会让观察者访问
+    // 半销毁的容器；各方的生命周期清理由析构路径自己负责。
+    m_destroying = true;
     QLayoutItem *item = nullptr;
     while ((item = takeAt(0)) != nullptr) {
         delete item;
@@ -67,6 +102,10 @@ void DragGridLayout::addItem(QLayoutItem *item)
             return;
         }
 
+        // 手工 addItem() 的控件此前可能没有宿主：补齐父对象管理，与
+        // insertWidget / QLayout::addWidget 路径一致。不补时 parentWidget()
+        // 为空，show() 会把它显示成独立窗口，销毁也不随布局宿主回收。
+        addChildWidget(widget);
         widget->installEventFilter(this);
         // 外部直接销毁受管控件时自动摘除布局项，避免布局持有悬垂指针。
         connect(widget, &QObject::destroyed, this, [this](QObject *obj) {
@@ -74,7 +113,7 @@ void DragGridLayout::addItem(QLayoutItem *item)
         });
     }
 
-    m_items.append(Item{item, {}});
+    m_items.append(Item{item});
     invalidate();
     if (widget) {
         emit widgetAdded(widget);
@@ -102,7 +141,10 @@ void DragGridLayout::insertWidget(int index, QWidget *widget, Qt::Alignment alig
     const int placeholderAnchor = placeholderAnchorIndex();
 
     auto *item = new QWidgetItem(widget);
-    m_items.insert(insertIndex, Item{item, alignment});
+    // 对齐信息只存在布局项里：QLayout::setAlignment() 修改的也是它，
+    // 布局另存一份会在继承接口修改后读到过期值。
+    item->setAlignment(alignment);
+    m_items.insert(insertIndex, Item{item});
 
     // 新项插在占位锚点之前时，占位槽随锚点右移；插在锚点处或之后则保持原位。
     if (m_placeholderIndex >= 0) {
@@ -133,15 +175,14 @@ QLayoutItem *DragGridLayout::takeAt(int index)
 
     const int placeholderAnchor = placeholderAnchorIndex();
     Item item = m_items.takeAt(index);
-    const bool removedIgnoredWidget = m_ignoredWidget && item.layoutItem
-            && item.layoutItem->widget() == m_ignoredWidget;
+    QWidget *removedWidget = item.layoutItem ? item.layoutItem->widget() : nullptr;
+    const bool removedIgnoredWidget = removedWidget && removedWidget == m_ignoredWidget;
 
-    if (item.layoutItem && item.layoutItem->widget()) {
-        QWidget *widget = item.layoutItem->widget();
-        widget->removeEventFilter(this);
+    if (removedWidget) {
+        removedWidget->removeEventFilter(this);
         // 控件已脱离布局，断开 destroyed 回调，避免移除后的销毁触发无效清理。
-        disconnect(widget, &QObject::destroyed, this, nullptr);
-        stopAnimationForWidget(widget);
+        disconnect(removedWidget, &QObject::destroyed, this, nullptr);
+        stopAnimationForWidget(removedWidget);
     }
 
     // 占位槽以锚点为基准：删除锚点之前的项时锚点左移，删除锚点处及其后的项
@@ -157,6 +198,11 @@ QLayoutItem *DragGridLayout::takeAt(int index)
     }
 
     invalidate();
+    // 状态已收敛后通知容器层：摘除路径（直接 takeAt、QLayout::removeWidget、
+    // 跨布局 addWidget 的自动摘除）共用同一收尾入口。析构阶段不通知。
+    if (removedWidget && !m_destroying) {
+        emit widgetRemoved(removedWidget);
+    }
     return item.layoutItem;
 }
 
@@ -205,10 +251,13 @@ void DragGridLayout::setGeometry(const QRect &rect)
         QRect cell = cellRect(visualIndex, contentRect, columns, cellSize, slotCount);
         ++visualIndex;
         QRect itemRect = cell;
-        if (m_items[index].alignment) {
+        // 读布局项自身的 alignment：addWidget() 参数与 QLayout::setAlignment()
+        // 都写入这里，布局不再维护第二份对齐状态。
+        const Qt::Alignment alignment = item->alignment();
+        if (alignment) {
             itemRect.setSize(expandedSizeForItem(m_items[index], cell.size()));
             itemRect = QStyle::alignedRect(Qt::LeftToRight,
-                                           m_items[index].alignment,
+                                           alignment,
                                            itemRect.size(),
                                            cell);
         }
@@ -492,9 +541,17 @@ QSize DragGridLayout::minimumCellSizeForItems() const
     // 布局无法可靠收到通知，缓存一旦过期会让卡片被压到低于自身最小尺寸。
     QSize cellSize = m_minimumCellSize;
     for (const Item &item : m_items) {
-        if (item.layoutItem) {
-            cellSize = cellSize.expandedTo(item.layoutItem->minimumSize());
+        if (!item.layoutItem) {
+            continue;
         }
+
+        // 拖拽中被忽略的卡片处于隐藏状态，QWidgetItem 对隐藏控件返回零最小
+        // 尺寸：若它独占最大约束，网格会在拾起卡片的瞬间整体收缩。
+        QWidget *widget = item.layoutItem->widget();
+        const QSize itemMinimumSize = widget && widget == m_ignoredWidget && widget->isHidden()
+                ? visibleMinimumSizeForHiddenWidget(widget)
+                : item.layoutItem->minimumSize();
+        cellSize = cellSize.expandedTo(itemMinimumSize);
     }
     return cellSize;
 }
@@ -756,7 +813,9 @@ int DragGridLayout::targetIndexAt(const QPoint &pos) const
     // 稳态落点会过冲，悬停占位格时占位符会从光标下逃走一格。以占位索引
     // 补偿时，落点恒等于"光标左侧已渲染项数"，悬停占位格任何半区都原地
     // 不动。键盘拖拽直接写 placeholderIndex，不经此路径，不受补偿影响。
-    const int placeholderIndex = m_ignoredWidget ? m_placeholderIndex : -1;
+    // 补偿只认"实际生效的占位"（hasActivePlaceholder）：忽略项不在布局中或
+    // 占位索引失效时，静态序号里没有被跳过的格子，减一会让落点前移一格。
+    const int placeholderIndex = hasActivePlaceholder() ? m_placeholderIndex : -1;
     const int insertionIndex = placeholderIndex >= 0 && placeholderIndex < slotIndex
             ? slotIndex - 1
             : slotIndex;

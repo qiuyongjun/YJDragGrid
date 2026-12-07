@@ -5,14 +5,29 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/spec/v2.0.0.html)。
 
-## [Unreleased]
+## [0.7.0] - 2026-12-07
 
 ### Added
 
+- CI 新增双 Qt 共存场景：宿主显式 `find_package(Qt5 ...)`（该写法不定义 `QT_VERSION_MAJOR`），机器上同时装有 Qt6，库以子目录引入时必须跟随宿主的 `Qt5::Widgets`，而不是按 `find_package(QT NAMES Qt6 Qt5)` 的最新优先规则改链 Qt6。`tests/subdirectory` 增加 `YJDRAGGRID_SUBDIRECTORY_QT` 供宿主固定主版本。
+- CI 新增两条集成验证：自定义 `CMAKE_INSTALL_INCLUDEDIR` 安装后构建并运行 consumer，覆盖导出接口与安装目录的一致性；宿主先选定 Qt 再 `add_subdirectory` 引入本库（Ubuntu Qt5/Qt6 各一次），覆盖 `YJDRAGGRID_IS_TOP_LEVEL=OFF` 与跟随宿主 Qt 主版本的分支。
 - `DragGridLayout::widgetAdded(QWidget *)`：所有成为布局项的控件都会发出该信号，包括经 `QLayout::addWidget()` / 手工 `addItem()` 直接加入的控件。`DragGridWidget` 据此建立 `destroyed` 回调、按键过滤器与空状态刷新，两条入队路径不再有行为差异。
+- `DragGridLayout::widgetRemoved(QWidget *)`：控件布局项经 `takeAt()` 摘除时发出，覆盖宿主直接操作布局、`QLayout::removeWidget()` 与跨网格 `addWidget()` 触发的自动摘除；控件析构与布局自身析构不发。`DragGridWidget` 据此卸载按键过滤器与 `destroyed` 回调、刷新空状态，并在被拖/被按卡片被摘走时收尾对应状态——跨网格转移后，卡片完全归属新网格，原网格不再截获其按键。该路径的 `dragCanceled` 会等到转移调用返回后才发出，槽函数可以安全销毁卡片。
 
 ### Fixed
 
+- 跨网格转移期间的取消通知改为递延：`widgetRemoved` 发生在 Qt 的 `QLayout::addChildWidget()` 内部，同步发出 `dragCanceled` 时槽函数若销毁卡片，Qt 返回后继续访问已释放对象（独立复现为 SIGSEGV）。拖拽内部状态仍同步收尾，`dragCanceled` 排队到转移调用栈之外发出，重复调度只发一次；新拖拽开始前会先补发排队中的取消。
+- 示例的 `style.qss` 复制改为示例目标的构建依赖（独立目标 + `add_dependencies(YJDragGridDemo → YJDragGridDemoStyle)`，`copy_if_different`）：`POST_BUILD` 只在示例重链时执行，单独修改 QSS 会留下过期副本；方向反了则 `--target YJDragGridDemo` / IDE 单目标构建会漏掉复制。现在单独构建示例也先同步样式。文档中的多配置测试命令统一补上 `-C Release`。
+- `targetIndexAt()` 的占位槽补偿改为只认实际生效的占位（`hasActivePlaceholder()`）：忽略项已被移出布局或占位索引失效时，静态槽序号里没有被跳过的格子，此前仍按「忽略项非空」减一，落点会前移一格。命中计算与 `setGeometry()` 现在共用同一套占位判定。
+- 键盘拖拽在嵌套滚动容器中滚错位置：网格位于滚动区内容容器的内部布局时，`ensurePlaceholderVisible()` 把网格坐标经 `mapFrom()` 反向映射（后代当祖先），Qt 5 debug 构建断言、release 构建解引用空指针崩溃，Qt 6 下占位符落点偏移。现在经全局坐标中转映射到内容坐标系，`setScrollArea()` 指定无父子关系的滚动区同样成立。
+- 手工 `QLayout::addItem(new QWidgetItem(w))` 加入的控件没有成为网格子控件：`parentWidget()` 为空，`show()` 会把它显示成独立窗口，销毁也不随宿主回收。`addItem()` 现在与 `insertWidget()` / `QLayout::addWidget()` 一样调用 `addChildWidget()`。
+- 只按下卡片、未越过拖拽阈值时隐藏网格，按下态会残留到重新显示：开启鼠标跟踪后，一个无按键的移动事件就会误启动拖拽并隐藏卡片。`Hide` 现在连同按下态一起清理，鼠标移动启动拖拽前也会校验左键仍按住，释放事件丢失时不会按过期状态起拖。
+- `dragFinished(QWidget *, int, int)` 在顺序信号槽函数销毁被拖卡片时改传 `nullptr`：此前缓存的裸指针在被 `itemMoved` / `orderUpdated` / `orderChanged` 的槽 `delete` 后仍会交给 `dragFinished`，调用方一访问就崩溃。现在全程用 `QPointer` 观察，销毁后按空指针通知。
+- 拖拽中被拖卡片的尺寸约束不再随隐藏丢失：`QWidgetItem` 对隐藏控件返回零最小尺寸，独占最大约束的卡片一被拾起，单元格、行高、占位符与滚动范围就整体收缩。布局现在按可见口径补算被忽略控件的最小尺寸。
+- `QLayout::setAlignment()` 现在生效：布局此前另存一份对齐字段，`addWidget()` 之后再设置或修改对齐不会反映到几何。对齐统一读写布局项自身的 `alignment`，与 `addWidget()` 的 `alignment` 参数共用同一来源。
+- 安装导出的头文件路径改用 `CMAKE_INSTALL_INCLUDEDIR` 并提前引入 `GNUInstallDirs`：自定义安装目录后，导出目标此前仍固定指向 `include`，下游项目找不到头文件。
+- `SOVERSION` 在 0.x 期间带上次版本号（当前为 `0.7`）：0.x 次版本会改公共 API 或类布局，此前固定为 `0` 会让 Linux 旧程序静默加载 ABI 不兼容的新库；1.0 起回到按主版本。
+- 安装产物 consumer 测试不再自行 `find_package(QT NAMES Qt6 Qt5)`：包配置已按构建时主版本 `find_dependency(Qt<major>)`，二次选择会在使用 Qt5 安装包且机器同时装有 Qt6 时把两套 Qt 同时拉进链接。现在只链接 `YJDragGrid::YJDragGrid`。
 - `moveWidget()` 取消拖拽后改用原卡片身份重新换算索引：此前缓存的布局索引在 `dragCanceled()` 槽函数增删或重排卡片后已经过期，会移动错误的卡片并发出与实际顺序不符的 `itemMoved` 索引；原卡片或目标卡片已不在网格时现在返回 `false`。
 - 析构时按全部子控件断开 `destroyed` 连接：宿主直接经 `layout()->takeAt()` 摘走的控件已不在 `widgets()` 里，但仍是网格子对象，此前会在网格析构时回调进成员已销毁的对象。
 - 子控件被重父化移出卡片时同步摘除按键过滤器：此前移出后的控件仍会被网格截获方向键等按键，拖拽进行中会错误移动占位符。

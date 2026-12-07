@@ -16,7 +16,7 @@ Qt Widgets 的拖拽卡片网格：鼠标和键盘都能重排，拖拽中被删
 
 ## 快速开始
 
-需要 Qt 5.15+ / Qt 6.x、CMake 3.16+、C++17。按下面五步接进现有工程；示例基于最新发布 `v0.6.0`。
+需要 Qt 5.15+ / Qt 6.x、CMake 3.16+、C++17。按下面五步接进现有工程；示例基于最新发布 `v0.7.0`。
 
 ### 1. 引入依赖
 
@@ -24,7 +24,7 @@ Qt Widgets 的拖拽卡片网格：鼠标和键盘都能重排，拖拽中被删
 include(FetchContent)
 FetchContent_Declare(YJDragGrid
     GIT_REPOSITORY https://github.com/qiuyongjun/YJDragGrid.git
-    GIT_TAG v0.6.0)          # 固定 tag，不要跟 master
+    GIT_TAG v0.7.0)          # 固定 tag，不要跟 master
 FetchContent_MakeAvailable(YJDragGrid)
 
 target_link_libraries(YourApp PRIVATE YJDragGrid::YJDragGrid)

@@ -26,7 +26,8 @@ public:
     explicit DragGridLayout(QWidget *parent = nullptr);
     ~DragGridLayout() override;
 
-    // 添加布局项，所有权转移给布局。
+    // 添加布局项，所有权转移给布局。控件项会像 QLayout::addWidget() 一样
+    // 经 addChildWidget() 归入布局宿主，成为宿主的子控件。
     void addItem(QLayoutItem *item) override;
     void addWidget(QWidget *widget, Qt::Alignment alignment = {});
     void insertWidget(int index, QWidget *widget, Qt::Alignment alignment = {});
@@ -86,7 +87,8 @@ public:
 
     // 按当前顺序返回布局管理的控件。
     QList<QWidget *> widgets() const;
-    // 返回控件在布局中的索引，未找到返回 -1。
+    // 返回控件在布局项序列中的索引（spacer 等非控件项同样计数），未找到返回 -1。
+    // 这是布局索引空间，与 DragGridWidget::indexOf() 的控件索引空间不同。
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     int indexOf(const QWidget *widget) const override;
 #else
@@ -110,11 +112,14 @@ signals:
     // 控件成为布局项时发出。QLayout::addWidget()、手工 addItem() 等所有入队路径
     // 都会经过这里，容器层据此补建生命周期回调与按键过滤。
     void widgetAdded(QWidget *widget);
+    // 控件布局项被 takeAt() 摘除时发出：宿主直接操作布局、QLayout::removeWidget()
+    // 与跨布局 addWidget() 触发的自动摘除都会经过这里。控件本身仍存活，调用方
+    // 仍持有布局项；控件析构与布局自身析构触发的摘除不会发出。
+    void widgetRemoved(QWidget *widget);
 
 private:
     struct Item {
         QLayoutItem *layoutItem = nullptr;
-        Qt::Alignment alignment;
     };
 
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -122,6 +127,7 @@ private:
     QSize effectiveCellSize(const QRect &contentRect) const;
     // 每次按子控件当前 minimumSize 现算：控件最小尺寸可能在运行期变化，
     // 缓存无法可靠失效（LayoutRequest 发送给父控件而非控件自身）。
+    // 拖拽中被忽略的隐藏控件按可见口径补算，避免其约束随隐藏丢失。
     QSize minimumCellSizeForItems() const;
     int minimumColumnCount() const;
     int rowCount() const;
@@ -156,6 +162,8 @@ private:
     QWidget *m_ignoredWidget = nullptr;
     int m_placeholderIndex = -1;
     int m_animationDuration = 200;
+    // 析构标记：拆解布局时不再发 widgetRemoved，观察者不该在半销毁阶段被通知。
+    bool m_destroying = false;
 
     // 控件几何过渡动画
     QHash<QWidget *, QPointer<QPropertyAnimation>> m_geometryAnimations;

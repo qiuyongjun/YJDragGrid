@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.16...3.28)
 
-project(YJDragGrid VERSION 0.6.0 LANGUAGES CXX)
+project(YJDragGrid VERSION 0.7.0 LANGUAGES CXX)
+
+# 安装目录变量要在声明目标导出接口之前就可用：INSTALL_INTERFACE 与
+# install(DESTINATION) 必须用同一个变量，否则自定义安装目录时两处失配。
+include(GNUInstallDirs)
 
 set(YJDRAGGRID_IS_TOP_LEVEL OFF)
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
@@ -135,7 +139,7 @@ target_compile_features(YJDragGrid PUBLIC cxx_std_17)
 target_include_directories(YJDragGrid
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<INSTALL_INTERFACE:include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 target_link_libraries(YJDragGrid PUBLIC Qt${QT_VERSION_MAJOR}::Widgets)
 target_compile_definitions(YJDragGrid PRIVATE YJDRAGGRID_LIBRARY)
@@ -144,10 +148,19 @@ if(NOT YJDRAGGRID_BUILD_SHARED)
 endif()
 yjdraggrid_apply_warnings(YJDragGrid)
 
+# 0.x 期间每次次版本都可能改公共 API 或类布局（见 CHANGELOG），旧程序加载
+# 新库会直接踩到 ABI 不兼容；SOVERSION 固定为 0 会让 Linux 动态加载器把任意
+# 0.x 视为同一接口。0.x 期间带上次版本，1.0 之后回到按主版本兼容。
+if(PROJECT_VERSION_MAJOR EQUAL 0)
+    set(YJDRAGGRID_SOVERSION "0.${PROJECT_VERSION_MINOR}")
+else()
+    set(YJDRAGGRID_SOVERSION "${PROJECT_VERSION_MAJOR}")
+endif()
+
 set_target_properties(YJDragGrid PROPERTIES
     OUTPUT_NAME YJDragGrid
     VERSION ${PROJECT_VERSION}
-    SOVERSION ${PROJECT_VERSION_MAJOR}
+    SOVERSION ${YJDRAGGRID_SOVERSION}
     EXPORT_NAME YJDragGrid
 )
 
@@ -173,7 +186,6 @@ if(YJDRAGGRID_BUILD_TESTS)
 endif()
 
 if(YJDRAGGRID_INSTALL)
-    include(GNUInstallDirs)
     include(CMakePackageConfigHelpers)
 
     install(TARGETS YJDragGrid

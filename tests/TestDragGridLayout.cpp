@@ -3,6 +3,7 @@
 #include <QSpacerItem>
 #include <QTest>
 #include <QWidget>
+#include <QWidgetItem>
 
 #include <YJDragGrid/DragGridLayout.h>
 
@@ -28,6 +29,7 @@ private slots:
     void moveItem_invalidFrom_returnsFalse();
     void targetIndexAt_mapsPositionsReasonably();
     void targetIndexAt_compensatesIgnoredSlotWhenDraggingRightward();
+    void targetIndexAt_ignoresPlaceholderWithoutIgnoredItem();
     void targetIndexAt_allowsAppendAfterLastCell();
     void placeholderIndex_boundsAreRespected();
     void ignoredWidget_isSkippedInLayoutGeometry();
@@ -37,6 +39,9 @@ private slots:
     void placeholderRect_usesStretchedIncompleteRow();
     void externalDelete_removesItemAndKeepsLayoutUsable();
     void addItem_managesWidgetLifecycle();
+    void addItem_reparentsWidgetIntoHost();
+    void takeAt_emitsWidgetRemoved();
+    void addWidgetAcrossHosts_emitsWidgetRemovedFromSource();
     void widgetAdded_coversAllInsertionPaths();
     void targetIndexAt_compensatesByCurrentPlaceholderIndex();
     void placeholderIndex_shiftsWhenItemBeforeSlotRemoved();
@@ -44,6 +49,8 @@ private slots:
     void placeholderIndex_shiftsWhenExternalDeleteBeforeSlot();
     void placeholderIndex_shiftsWhenItemBeforeSlotInserted();
     void minimumCellSize_reflectsRuntimeWidgetMinimumSize();
+    void ignoredHiddenWidget_keepsMinimumCellSize();
+    void setAlignment_affectsItemGeometry();
     void minimumSize_widthCoversOccupiedColumns();
     void equalCellSize_disabledKeepsMinimumCellWidth();
     void repeatedLayoutWithSameTarget_keepsAnimationProgress();
@@ -577,6 +584,98 @@ void TestDragGridLayout::addItem_managesWidgetLifecycle()
     clearLayout(&layout);
 }
 
+void TestDragGridLayout::addItem_reparentsWidgetIntoHost()
+{
+    // 回归测试：手工构造 QWidgetItem 直接 addItem() 的控件也必须归到布局
+    // 宿主名下。修复前只接管生命周期、不给父对象：parentWidget() 为空，
+    // show() 会把它显示成独立窗口，销毁也不随宿主回收。
+    QWidget container;
+    auto *layout = new DragGridLayout(&container);
+    container.setLayout(layout);
+
+    auto *card = new QWidget;
+    QVERIFY(!card->parentWidget());
+    layout->addItem(new QWidgetItem(card));
+
+    QCOMPARE(card->parentWidget(), &container);
+    QCOMPARE(layout->count(), 1);
+    QCOMPARE(layout->indexOf(card), 0);
+
+    // 重复入队仍按去重处理，不得二次计数。
+    layout->addItem(new QWidgetItem(card));
+    QCOMPARE(layout->count(), 1);
+
+    // 生命周期接线不变：外部销毁后布局项自动摘除。
+    delete card;
+    QCOMPARE(layout->count(), 0);
+    QCOMPARE(layout->indexOf(card), -1);
+
+    clearLayout(layout);
+}
+
+void TestDragGridLayout::takeAt_emitsWidgetRemoved()
+{
+    // 回归测试：经 takeAt() 摘除的控件项必须发出 widgetRemoved，容器层才能
+    // 卸载该卡片上的按键过滤器与回调；spacer 等非控件项没有此语义。
+    QWidget container;
+    auto *layout = new DragGridLayout(&container);
+    container.setLayout(layout);
+
+    QList<QWidget *> removedWidgets;
+    QObject::connect(layout, &DragGridLayout::widgetRemoved, layout,
+                     [&removedWidgets](QWidget *widget) { removedWidgets.append(widget); });
+    auto *card = createLayoutItem();
+    layout->addWidget(card);
+    QCOMPARE(removedWidgets.size(), 0); // 入队不产生移除通知
+
+    QLayoutItem *item = layout->takeAt(0);
+    QVERIFY(item);
+    QCOMPARE(removedWidgets.size(), 1);
+    QCOMPARE(removedWidgets.first(), card);
+    QCOMPARE(layout->count(), 0);
+    // takeAt 只释放布局项：控件本身仍存活并保持原有父子关系，由调用方接管。
+    QCOMPARE(card->parentWidget(), &container);
+    delete item;
+
+    layout->addItem(new QSpacerItem(10, 10));
+    QLayoutItem *spacerItem = layout->takeAt(0);
+    QVERIFY(spacerItem);
+    QCOMPARE(removedWidgets.size(), 1);
+    delete spacerItem;
+
+    clearLayout(layout);
+}
+
+void TestDragGridLayout::addWidgetAcrossHosts_emitsWidgetRemovedFromSource()
+{
+    // 回归测试：跨网格转移由 QLayout::addChildWidget() 自动把卡片从源布局摘除，
+    // 这条路径也必须经过 takeAt() 发出 widgetRemoved，源网格才能完成收尾。
+    QWidget sourceHost;
+    auto *sourceLayout = new DragGridLayout(&sourceHost);
+    sourceHost.setLayout(sourceLayout);
+    QWidget targetHost;
+    auto *targetLayout = new DragGridLayout(&targetHost);
+    targetHost.setLayout(targetLayout);
+
+    QList<QWidget *> removedWidgets;
+    QObject::connect(sourceLayout, &DragGridLayout::widgetRemoved, sourceLayout,
+                     [&removedWidgets](QWidget *widget) { removedWidgets.append(widget); });
+    auto *card = createLayoutItem();
+    sourceLayout->addWidget(card);
+    QCOMPARE(card->parentWidget(), &sourceHost);
+
+    targetLayout->addWidget(card);
+
+    QCOMPARE(removedWidgets.size(), 1);
+    QCOMPARE(removedWidgets.first(), card);
+    QCOMPARE(sourceLayout->count(), 0);
+    QCOMPARE(targetLayout->count(), 1);
+    QCOMPARE(card->parentWidget(), &targetHost);
+
+    clearLayout(sourceLayout);
+    clearLayout(targetLayout);
+}
+
 void TestDragGridLayout::targetIndexAt_compensatesByCurrentPlaceholderIndex()
 {
     // 特征测试：拖拽稳态（占位索引 ≠ 被拖项原始索引）下，落点必须等于
@@ -625,6 +724,44 @@ void TestDragGridLayout::targetIndexAt_compensatesByCurrentPlaceholderIndex()
     layout->activate();
     QCOMPARE(layout->targetIndexAt(QPoint(150, y)), 0); // first 新位置左半区：插其前
     QCOMPARE(layout->targetIndexAt(QPoint(270, y)), 1); // second 新位置左半区：插其前
+}
+
+void TestDragGridLayout::targetIndexAt_ignoresPlaceholderWithoutIgnoredItem()
+{
+    // 回归测试：忽略项不在布局中时没有保留任何占位槽，命中换算不得做减一
+    // 补偿，否则落点会前移一格；占位索引是否有效都不能改变这一点。
+    QWidget container;
+    auto *layout = new DragGridLayout(&container);
+    layout->setColumnCount(3);
+    layout->setMinimumCellSize(QSize(100, 100));
+    layout->setSpacing(0);
+    layout->setContentsMargins(0, 0, 0, 0);
+    container.setLayout(layout);
+    container.resize(360, 140);
+
+    auto *first = createLayoutItem();
+    auto *second = createLayoutItem();
+    auto *third = createLayoutItem();
+    layout->addWidget(first);
+    layout->addWidget(second);
+    layout->addWidget(third);
+    const int y = 70;
+    const QPoint rightHalfOfSecond(200, y); // 等宽单元格 120px：右半区静态槽序号为 2
+
+    // 忽略对象是布局之外的控件：静态槽序号里没有被跳过的格子。
+    QWidget outsider;
+    layout->setIgnoredWidget(&outsider);
+    layout->setPlaceholderIndex(0);
+    layout->activate();
+    QCOMPARE(layout->targetIndexAt(rightHalfOfSecond), 2);
+
+    layout->setPlaceholderIndex(1);
+    layout->activate();
+    QCOMPARE(layout->targetIndexAt(rightHalfOfSecond), 2);
+
+    layout->setIgnoredWidget(nullptr);
+    layout->setPlaceholderIndex(-1);
+    clearLayout(layout);
 }
 
 void TestDragGridLayout::placeholderIndex_shiftsWhenItemBeforeSlotRemoved()
@@ -790,6 +927,79 @@ void TestDragGridLayout::minimumCellSize_reflectsRuntimeWidgetMinimumSize()
     QCOMPARE(layout->minimumSize(), QSize(250, 250));
     QVERIFY(card->width() >= 250);
     QVERIFY(card->height() >= 250);
+
+    clearLayout(layout);
+}
+
+void TestDragGridLayout::ignoredHiddenWidget_keepsMinimumCellSize()
+{
+    // 回归测试：拖拽中被拖卡片被隐藏，其尺寸约束不得随隐藏一起消失。
+    // 修复前 QWidgetItem 对隐藏控件返回零最小尺寸，独占最大约束的卡片一被
+    // 拾起，单元格、行高、占位符与滚动范围就整体收缩。
+    QWidget container;
+    auto *layout = new DragGridLayout(&container);
+    layout->setColumnCount(2);
+    layout->setMinimumCellSize(QSize(50, 50));
+    layout->setSpacing(0);
+    layout->setContentsMargins(0, 0, 0, 0);
+    container.setLayout(layout);
+    container.setGeometry(0, 0, 360, 200);
+
+    auto *card = new QWidget;
+    card->setMinimumSize(180, 140);
+    layout->addWidget(card);
+    layout->activate();
+    QCOMPARE(layout->minimumSize(), QSize(180, 140));
+
+    layout->setIgnoredWidget(card);
+    layout->setPlaceholderIndex(0);
+    card->hide();
+    layout->activate();
+
+    // 隐藏后仍按卡片的可见约束计算，占位符不塌缩。
+    QCOMPARE(layout->minimumSize(), QSize(180, 140));
+    QCOMPARE(layout->placeholderRectAt(0), QRect(0, 0, 180, 140));
+
+    layout->setIgnoredWidget(nullptr);
+    layout->setPlaceholderIndex(-1);
+    clearLayout(layout);
+}
+
+void TestDragGridLayout::setAlignment_affectsItemGeometry()
+{
+    // 回归测试：QLayout::setAlignment() 修改布局项自身的 alignment；
+    // 布局若另存一份对齐状态，加卡后再设置对齐不会生效。
+    QWidget container;
+    auto *layout = new DragGridLayout(&container);
+    layout->setColumnCount(1);
+    layout->setMinimumCellSize(QSize(200, 120));
+    layout->setSpacing(0);
+    layout->setContentsMargins(0, 0, 0, 0);
+    container.setLayout(layout);
+    container.setGeometry(0, 0, 200, 240);
+
+    auto *bySetter = new QWidget;
+    bySetter->setMinimumSize(50, 40);
+    bySetter->setMaximumSize(50, 40);
+    layout->addWidget(bySetter);
+    bySetter->show();
+    layout->activate();
+
+    // 无对齐时贴左上（尺寸受最大尺寸钳制）。
+    QCOMPARE(bySetter->geometry(), QRect(0, 0, 50, 40));
+
+    QVERIFY(layout->setAlignment(bySetter, Qt::AlignRight | Qt::AlignBottom));
+    layout->activate();
+    QCOMPARE(bySetter->geometry(), QRect(150, 80, 50, 40));
+
+    // addWidget() 的 alignment 参数与 setAlignment() 共用同一来源。
+    auto *byAdd = new QWidget;
+    byAdd->setMinimumSize(50, 40);
+    byAdd->setMaximumSize(50, 40);
+    layout->addWidget(byAdd, Qt::AlignRight | Qt::AlignTop);
+    byAdd->show();
+    layout->activate();
+    QCOMPARE(byAdd->geometry(), QRect(150, 120, 50, 40));
 
     clearLayout(layout);
 }

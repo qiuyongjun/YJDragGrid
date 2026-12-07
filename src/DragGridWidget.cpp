@@ -117,6 +117,8 @@ DragGridWidget::DragGridWidget(QWidget *parent)
     // 放到成员初始化之后连接，处理器被触发时占位符、空状态等对象已经就绪。
     connect(m_gridLayout, &DragGridLayout::widgetAdded,
             this, &DragGridWidget::handleLayoutWidgetAdded);
+    connect(m_gridLayout, &DragGridLayout::widgetRemoved,
+            this, &DragGridWidget::handleLayoutWidgetRemoved);
 
     updateEmptyState();
 }
@@ -232,6 +234,43 @@ void DragGridWidget::handleLayoutWidgetAdded(QWidget *widget)
     widget->show();
     updateEmptyState();
     updateGeometry();
+    refreshPlaceholderAfterLayoutChange();
+}
+
+void DragGridWidget::handleLayoutWidgetRemoved(QWidget *widget)
+{
+    if (m_destructing || !widget) {
+        return;
+    }
+
+    // 无论哪条摘除路径（宿主直接 takeAt()、QLayout::removeWidget()、跨网格
+    // addWidget() 触发的自动摘除），卡片都已不属于本网格：卸载按键过滤器并
+    // 断开本类的 destroyed 回调，摘除后的控件不得再被本网格截获按键或污染状态。
+    removeDragKeyFilters(widget);
+    disconnect(widget, &QObject::destroyed, this, nullptr);
+
+    if (m_dragState == DragState::Dragging && widget == m_draggedWidget) {
+        // 被拖卡片被摘走（典型是转交给另一个网格）：临时占位顺序不能提交。
+        // 这里可能正处于 Qt 的 QLayout::addChildWidget() 内部，先同步做完全部
+        // 内部收尾，再把 dragCanceled 排队到转移调用栈之外：槽函数若同步销毁
+        // 卡片，Qt 返回后会继续访问已释放对象。
+        resetDragStateForCancel();
+        scheduleDragCanceled();
+        updateEmptyState();
+        updateGeometry();
+        return;
+    }
+
+    // 按下的卡片被摘走：释放事件不会再到达本网格，按下态立即清回空闲。
+    if (widget == m_pressWidget.data()) {
+        m_dragState = DragState::Idle;
+        m_pressWidget = nullptr;
+    }
+
+    updateEmptyState();
+    updateGeometry();
+    // 拖拽中摘走其他卡片时，占位符与镜像需按新布局刷新，与外部销毁路径一致；
+    // 空闲时该调用立即返回。
     refreshPlaceholderAfterLayoutChange();
 }
 
@@ -855,6 +894,14 @@ void DragGridWidget::mousePressEvent(QMouseEvent *event)
 void DragGridWidget::mouseMoveEvent(QMouseEvent *event)
 {
     if (m_dragState == DragState::Pressed) {
+        // 释放事件可能丢失（窗口系统抢占、隐藏后重新显示等），移动事件自带
+        // 的按键状态才是当前真值：左键已松开时不得按过期按下态启动拖拽。
+        if (!(event->buttons() & Qt::LeftButton)) {
+            m_dragState = DragState::Idle;
+            m_pressWidget = nullptr;
+            QWidget::mouseMoveEvent(event);
+            return;
+        }
         if ((event->pos() - m_pressPos).manhattanLength() > m_dragThreshold) {
             // 启动失败（如按住的控件已被程序移除，或已被销毁到 QPointer 置空）
             // 时不得进入 Dragging，否则状态机卡死：cancelDrag 会因
@@ -1033,11 +1080,17 @@ bool DragGridWidget::eventFilter(QObject *watched, QEvent *event)
 
 bool DragGridWidget::event(QEvent *event)
 {
-    // 容器被隐藏后收不到鼠标释放，拖拽必须就地收尾。析构阶段不再处理：
-    // 此时本类成员已结束生命周期，~QWidget 处理窗口状态时可能再次进入这里。
-    if (!m_destructing && event->type() == QEvent::Hide
-        && m_dragState == DragState::Dragging) {
-        cancelDrag();
+    // 容器被隐藏后收不到鼠标释放，按下与拖拽都必须就地收尾：拖拽走取消路径，
+    // 只按下则清回空闲，否则按下态会滞留到重新显示，无按键的移动事件也会
+    // 按过期的按下信息启动拖拽。析构阶段不再处理：此时本类成员已结束生命周期，
+    // ~QWidget 处理窗口状态时可能再次进入这里。
+    if (!m_destructing && event->type() == QEvent::Hide && m_dragState != DragState::Idle) {
+        if (m_dragState == DragState::Dragging) {
+            cancelDrag();
+        } else {
+            m_dragState = DragState::Idle;
+            m_pressWidget = nullptr;
+        }
     }
     return QWidget::event(event);
 }
@@ -1089,6 +1142,13 @@ int DragGridWidget::indexOfWidget(const QWidget *widget) const
 
 bool DragGridWidget::startDragOperation(QWidget *widget, const QPoint &offset, bool mouseDrag)
 {
+    // 上一轮摘除触发的取消通知若还排在队列里，先补发：新拖拽的 dragStarted
+    // 必须排在上一轮的 dragCanceled 之后，监听方看到的生命周期才有序。
+    // 槽函数可能销毁入参卡片，先用 QPointer 观察再取回。
+    QPointer<QWidget> guardedWidget = widget;
+    flushPendingDragCanceled();
+    widget = guardedWidget.data();
+
     if (!widget) {
         return false;
     }
@@ -1306,10 +1366,10 @@ void DragGridWidget::cleanupDragUi()
     }
 }
 
-void DragGridWidget::cancelDrag()
+bool DragGridWidget::resetDragStateForCancel()
 {
     if (m_dragState != DragState::Dragging || !m_draggedWidget) {
-        return;
+        return false;
     }
 
     // 拖拽期间布局顺序从未改动（只移动占位槽），取消时无需回移。
@@ -1330,8 +1390,42 @@ void DragGridWidget::cancelDrag()
     // show() 可能同步激活布局并清掉 dirty，这里再推一次，保证占位槽被回收。
     m_gridLayout->invalidate();
     m_gridLayout->activate();
+    return true;
+}
+
+void DragGridWidget::cancelDrag()
+{
+    if (!resetDragStateForCancel()) {
+        return;
+    }
 
     // 在状态与几何都回到空闲之后再通知，槽函数里读到的顺序、可见性都已确定。
+    emit dragCanceled();
+}
+
+void DragGridWidget::scheduleDragCanceled()
+{
+    if (m_dragCancelPending) {
+        return;
+    }
+
+    // 以 this 为上下文排队：对象先于事件销毁时该调用自动取消。widgetRemoved
+    // 可能正处于 QLayout::addChildWidget() 内部，同步发信号时槽函数若销毁
+    // 卡片，Qt 返回后会继续访问已释放对象；状态已在调用方同步收尾，这里只
+    // 把对外通知移出转移栈。
+    m_dragCancelPending = true;
+    QMetaObject::invokeMethod(this, [this]() {
+        flushPendingDragCanceled();
+    }, Qt::QueuedConnection);
+}
+
+void DragGridWidget::flushPendingDragCanceled()
+{
+    if (!m_dragCancelPending) {
+        return;
+    }
+
+    m_dragCancelPending = false;
     emit dragCanceled();
 }
 
@@ -1351,13 +1445,15 @@ bool DragGridWidget::finishDrag()
         return false;
     }
 
-    QWidget *draggedWidget = m_draggedWidget;
+    // 顺序信号的槽函数可能销毁被拖卡片（例如落库后清理旧控件），之后还要发
+    // dragFinished：全程用 QPointer 观察，销毁后按 nullptr 通知，绝不交出裸指针。
+    QPointer<QWidget> draggedWidget = m_draggedWidget;
 
     // 对外报告的索引以 widgets() 的控件序为准；布局序可能含非 widget 项，
     // 直接暴露会让调用方与 orderUpdated() 给出的顺序对不上。
-    const int movedFrom = widgets().indexOf(draggedWidget);
+    const int movedFrom = widgets().indexOf(draggedWidget.data());
     reorderForPlaceholder();
-    const int movedTo = widgets().indexOf(draggedWidget);
+    const int movedTo = widgets().indexOf(draggedWidget.data());
 
     // "顺序是否真的变了"必须按 widgets() 索引判定，不能用 moveItem() 的返回值：
     // 布局里存在 spacer 等非 widget 项时，卡片可能只在 spacer 前后移动，控件
@@ -1381,9 +1477,11 @@ bool DragGridWidget::finishDrag()
     if (draggedWidget) {
         // show() 会同步激活布局，必须在它之后再写入起点，否则起点会被覆盖。
         draggedWidget->show();
-        if (hasOrderChanged && ghostRect.isValid() && m_animationDuration > 0) {
-            draggedWidget->setGeometry(ghostRect);
-        }
+    }
+    if (draggedWidget && hasOrderChanged && ghostRect.isValid() && m_animationDuration > 0) {
+        draggedWidget->setGeometry(ghostRect);
+    }
+    if (draggedWidget) {
         draggedWidget->setFocus();
     }
 
@@ -1395,7 +1493,8 @@ bool DragGridWidget::finishDrag()
 
     // dragFinished 一律发出（含落点未变的情形），且排在顺序信号之后：
     // 业务层先在 itemMoved/orderUpdated 里存新顺序，再在本信号里收尾 UI。
-    emit dragFinished(draggedWidget, movedFrom, movedTo);
+    // 顺序信号的槽若销毁了卡片，QPointer 已置空，这里收到的是 nullptr。
+    emit dragFinished(draggedWidget.data(), movedFrom, movedTo);
     return true;
 }
 
@@ -1548,11 +1647,14 @@ void DragGridWidget::ensurePlaceholderVisible()
 
     // rect 是网格局部坐标，而 ensureVisible() 的坐标相对滚动区的 widget()；
     // 网格位于滚动区内部容器布局时两者不重合，直接传会让键盘拖拽滚到偏位。
+    // 映射必须走全局坐标中转：mapFrom/mapTo 要求对方在父链上，网格与内容容器
+    // 或滚动区可能没有直接父子关系（setScrollArea 允许指定任意滚动区），
+    // 方向传反时 Qt 5 会断言、release 构建下解引用空指针崩溃。
     QWidget *content = m_dragScrollArea->widget();
     if (!content) {
         return;
     }
-    const QPoint center = content->mapFrom(this, rect.center());
+    const QPoint center = content->mapFromGlobal(mapToGlobal(rect.center()));
 
     m_dragScrollArea->ensureVisible(center.x(), center.y(),
                                     rect.width() / 2 + 10, rect.height() / 2 + 10);

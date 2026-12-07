@@ -218,13 +218,16 @@ signals:
     // 用 dragFinished / dragCanceled 收尾即可。
     void dragPlaceholderChanged(int index);
     // 拖拽被取消：Escape、setDragEnabled(false)、通过 removeWidget()/deleteWidget()/
-    // takeWidget()/clear() 移除被拖拽卡片。取消不改变顺序。
+    // takeWidget()/clear() 移除被拖拽卡片。取消不改变顺序。布局摘除路径
+    //（宿主 takeAt() / 跨网格转移）先同步收尾，本信号在转移调用返回后发出，
+    // 槽函数可以安全销毁卡片。
     // 被拖拽卡片被外部直接 delete 时不发本信号——此时对象正在析构，
     // 把它的指针交给槽函数只会换来悬垂引用。
     void dragCanceled();
     // 拖拽落位完成，参数为被拖拽卡片与它在 widgets() 顺序中的前后索引。
     // 顺序信号（itemMoved / orderUpdated / orderChanged）先于本信号发出，
-    // 且顺序未变时同样发出本信号。
+    // 且顺序未变时同样发出本信号。顺序信号的槽函数若销毁了被拖卡片，
+    // widget 参数为 nullptr——此后不得再访问该卡片。
     void dragFinished(QWidget *widget, int from, int to);
 
 protected:
@@ -256,12 +259,23 @@ private:
     void handleWidgetDestroyed(QObject *obj);
     // 布局新增控件时的统一接线：destroyed 回调、按键过滤器、显示与空状态。
     void handleLayoutWidgetAdded(QWidget *widget);
+    // 布局摘除控件时的统一收尾：卸载按键过滤器与回调，清理按下/拖拽状态
+    // 并刷新空状态；覆盖宿主直接 takeAt() 与跨网格转移等所有摘除路径。
+    void handleLayoutWidgetRemoved(QWidget *widget);
     // 启动拖拽；控件不在网格中时返回 false 且不改变拖拽状态。
     // mouseDrag 为 true 表示鼠标拖拽：抓取鼠标并启用边缘自动滚动；
     // 为 false 表示键盘拖拽。两条路径都会抓取键盘，保证拖拽期间按键投递到网格。
     bool startDragOperation(QWidget *widget, const QPoint &offset, bool mouseDrag = true);
     bool finishDrag();
     void cancelDrag();
+    // 取消拖拽的内部收尾（状态、占位符、镜像与抓取），不发 dragCanceled。
+    // widgetRemoved 路径要在对外通知前先把状态清干净，且通知必须离开
+    // Qt 的转移调用栈，因此拆成两步。
+    bool resetDragStateForCancel();
+    // 把 dragCanceled 排到当前调用栈之后发出；重复调度只发一次。
+    void scheduleDragCanceled();
+    // 立即补发排队中的 dragCanceled（新拖拽开始前调用，保证信号顺序）。
+    void flushPendingDragCanceled();
     void cleanupDragUi();
     void updatePlaceholder();
     // 拖拽中布局参数变化后重算占位符几何，避免落点提示停在旧矩形。
@@ -334,6 +348,10 @@ private:
 
     QString m_emptyText = QStringLiteral("No items.");
     bool m_emptyStateVisible = true;
+    // widgetRemoved 发生在 Qt 的 QLayout::addChildWidget() 内部时，dragCanceled
+    // 的槽函数若同步销毁卡片，Qt 返回后会继续访问已释放对象；该标记把通知
+    // 排队到调用栈退出之后，并保证一次取消只发一次信号。
+    bool m_dragCancelPending = false;
     // 析构标记。析构函数会先断开受管控件与定时器到本对象的连接；该标记是二次
     // 防护，覆盖将来新增的连接，避免回调进入成员已结束生命周期的对象。
     bool m_destructing = false;
