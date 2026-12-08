@@ -7,8 +7,9 @@ Use this checklist before tagging a YJDragGrid release.
 - Update `project(YJDragGrid VERSION ...)` in `CMakeLists.txt`.
 - Update `CHANGELOG.md` and move `Unreleased` entries under the new version.
 - Confirm the release follows semantic versioning.
-- Confirm the tag name equals the CMake project version (`v0.7.0` ↔ `VERSION 0.7.0`);
+- Confirm the tag name equals the CMake project version (`v1.0.0` ↔ `VERSION 1.0.0`);
   the release workflow fails otherwise, so fix it before tagging.
+- Breaking releases must ship a migration guide and link it from the changelog entry.
 - Update version references in `README.md`, `README.en.md`, `docs/guide.md` and
   `docs/guide.en.md`: the `GIT_TAG` in the FetchContent snippet, the constructor
   examples, and the `find_package(YJDragGrid <version> ...)` example.

@@ -39,7 +39,6 @@ class YJDRAGGRID_EXPORT DragGridWidget : public QWidget
     Q_PROPERTY(int placeholderPulseDuration READ placeholderPulseDuration WRITE setPlaceholderPulseDuration NOTIFY placeholderPulseDurationChanged)
     Q_PROPERTY(bool equalCellSizeEnabled READ equalCellSizeEnabled WRITE setEqualCellSizeEnabled NOTIFY equalCellSizeEnabledChanged)
     Q_PROPERTY(bool fillIncompleteRowEnabled READ fillIncompleteRowEnabled WRITE setFillIncompleteRowEnabled NOTIFY fillIncompleteRowEnabledChanged)
-    Q_PROPERTY(bool compactWhenSparseEnabled READ compactWhenSparseEnabled WRITE setCompactWhenSparseEnabled NOTIFY compactWhenSparseEnabledChanged)
     Q_PROPERTY(QString emptyText READ emptyText WRITE setEmptyText NOTIFY emptyTextChanged)
     Q_PROPERTY(bool emptyStateVisible READ emptyStateVisible WRITE setEmptyStateVisible NOTIFY emptyStateVisibleChanged)
 
@@ -167,10 +166,6 @@ public:
     void setFillIncompleteRowEnabled(bool enable);
     // 返回是否启用不完整行填满整行。
     bool fillIncompleteRowEnabled() const;
-    // 设置不完整行是否填满整行，兼容旧接口。
-    void setCompactWhenSparseEnabled(bool enable);
-    // 返回是否启用不完整行填满整行，兼容旧接口。
-    bool compactWhenSparseEnabled() const;
 
     // 返回空状态提示文本。
     QString emptyText() const;
@@ -198,9 +193,6 @@ signals:
     void placeholderPulseDurationChanged(int ms);
     void equalCellSizeEnabledChanged(bool enabled);
     void fillIncompleteRowEnabledChanged(bool enabled);
-    // 兼容别名的通知：与 fillIncompleteRowEnabledChanged 在同一处发出，
-    // 两者读的本来就是同一个值，绑定到任一属性的消费者都能收到变化。
-    void compactWhenSparseEnabledChanged(bool enabled);
     void emptyTextChanged(const QString &text);
     void emptyStateVisibleChanged(bool visible);
 

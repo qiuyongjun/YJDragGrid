@@ -790,24 +790,11 @@ void DragGridWidget::setFillIncompleteRowEnabled(bool enable)
     updateGeometry();
     refreshPlaceholderAfterLayoutChange();
     emit fillIncompleteRowEnabledChanged(current);
-    // 兼容别名与主属性读的是同一个值，两个 NOTIFY 必须成对发出，否则
-    // 只绑定 compactWhenSparseEnabled 的消费者收不到变化。
-    emit compactWhenSparseEnabledChanged(current);
 }
 
 bool DragGridWidget::fillIncompleteRowEnabled() const
 {
     return m_gridLayout->fillIncompleteRowEnabled();
-}
-
-void DragGridWidget::setCompactWhenSparseEnabled(bool enable)
-{
-    setFillIncompleteRowEnabled(enable);
-}
-
-bool DragGridWidget::compactWhenSparseEnabled() const
-{
-    return fillIncompleteRowEnabled();
 }
 
 QString DragGridWidget::emptyText() const

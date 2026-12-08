@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16...3.28)
 
-project(YJDragGrid VERSION 0.7.1 LANGUAGES CXX)
+project(YJDragGrid VERSION 1.0.0 LANGUAGES CXX)
 
 # 安装目录变量要在声明目标导出接口之前就可用：INSTALL_INTERFACE 与
 # install(DESTINATION) 必须用同一个变量，否则自定义安装目录时两处失配。
@@ -16,18 +16,8 @@ if(DEFINED ENV{CI})
     set(YJDRAGGRID_DEFAULT_BUILD_EXAMPLES OFF)
 endif()
 
-set(YJDRAGGRID_BUILD_EXAMPLES_WAS_DEFINED OFF)
-if(DEFINED YJDRAGGRID_BUILD_EXAMPLES)
-    set(YJDRAGGRID_BUILD_EXAMPLES_WAS_DEFINED ON)
-endif()
-set(YJDRAGGRID_BUILD_DEMO_WAS_DEFINED OFF)
-if(DEFINED YJDRAGGRID_BUILD_DEMO)
-    set(YJDRAGGRID_BUILD_DEMO_WAS_DEFINED ON)
-endif()
-
 option(YJDRAGGRID_BUILD_SHARED "Build YJDragGrid as a shared library" OFF)
 option(YJDRAGGRID_BUILD_EXAMPLES "Build YJDragGrid example applications" ${YJDRAGGRID_DEFAULT_BUILD_EXAMPLES})
-option(YJDRAGGRID_BUILD_DEMO "Compatibility alias for YJDRAGGRID_BUILD_EXAMPLES" ${YJDRAGGRID_BUILD_EXAMPLES})
 option(YJDRAGGRID_BUILD_TESTS "Build YJDragGrid tests" ${YJDRAGGRID_IS_TOP_LEVEL})
 option(YJDRAGGRID_BUILD_BENCHMARKS "Build YJDragGrid performance baseline executables" OFF)
 # 作为子目录被宿主工程引入时默认不安装：否则宿主执行 install 会把本库的头文件与
@@ -65,16 +55,6 @@ function(yjdraggrid_apply_warnings target)
         target_compile_options(${target} PRIVATE -Werror)
     endif()
 endfunction()
-
-# Prefer the new option when both switches exist so stale demo cache cannot reopen examples.
-set(YJDRAGGRID_ENABLE_EXAMPLES ${YJDRAGGRID_BUILD_EXAMPLES})
-if(YJDRAGGRID_BUILD_EXAMPLES_WAS_DEFINED)
-    set(YJDRAGGRID_ENABLE_EXAMPLES ${YJDRAGGRID_BUILD_EXAMPLES})
-elseif(YJDRAGGRID_BUILD_DEMO_WAS_DEFINED)
-    set(YJDRAGGRID_ENABLE_EXAMPLES ${YJDRAGGRID_BUILD_DEMO})
-endif()
-set(YJDRAGGRID_BUILD_EXAMPLES ${YJDRAGGRID_ENABLE_EXAMPLES} CACHE BOOL "Build YJDragGrid example applications" FORCE)
-set(YJDRAGGRID_BUILD_DEMO ${YJDRAGGRID_ENABLE_EXAMPLES} CACHE BOOL "Compatibility alias for YJDRAGGRID_BUILD_EXAMPLES" FORCE)
 
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
@@ -117,11 +97,6 @@ set(YJDRAGGRID_PUBLIC_HEADERS
     include/YJDragGrid/DragGridWidget.h
 )
 
-set(YJDRAGGRID_COMPAT_HEADERS
-    include/DragGridLayout.h
-    include/DragGridWidget.h
-)
-
 set(YJDRAGGRID_SOURCES
     src/DragGridLayout.cpp
     src/DragGridWidget.cpp
@@ -129,12 +104,10 @@ set(YJDRAGGRID_SOURCES
 
 add_library(YJDragGrid ${YJDRAGGRID_LIBRARY_TYPE}
     ${YJDRAGGRID_PUBLIC_HEADERS}
-    ${YJDRAGGRID_COMPAT_HEADERS}
     ${YJDRAGGRID_SOURCES}
 )
 
 add_library(YJDragGrid::YJDragGrid ALIAS YJDragGrid)
-add_library(DragGrid ALIAS YJDragGrid)
 
 target_compile_features(YJDragGrid PUBLIC cxx_std_17)
 target_include_directories(YJDragGrid
@@ -149,14 +122,8 @@ if(NOT YJDRAGGRID_BUILD_SHARED)
 endif()
 yjdraggrid_apply_warnings(YJDragGrid)
 
-# 0.x 期间每次次版本都可能改公共 API 或类布局（见 CHANGELOG），旧程序加载
-# 新库会直接踩到 ABI 不兼容；SOVERSION 固定为 0 会让 Linux 动态加载器把任意
-# 0.x 视为同一接口。0.x 期间带上次版本，1.0 之后回到按主版本兼容。
-if(PROJECT_VERSION_MAJOR EQUAL 0)
-    set(YJDRAGGRID_SOVERSION "0.${PROJECT_VERSION_MINOR}")
-else()
-    set(YJDRAGGRID_SOVERSION "${PROJECT_VERSION_MAJOR}")
-endif()
+# 1.0 起公共 API 与类布局按主版本兼容，SOVERSION 跟随主版本号。
+set(YJDRAGGRID_SOVERSION "${PROJECT_VERSION_MAJOR}")
 
 set_target_properties(YJDragGrid PROPERTIES
     OUTPUT_NAME YJDragGrid
@@ -165,7 +132,7 @@ set_target_properties(YJDragGrid PROPERTIES
     EXPORT_NAME YJDragGrid
 )
 
-if(YJDRAGGRID_ENABLE_EXAMPLES)
+if(YJDRAGGRID_BUILD_EXAMPLES)
     add_subdirectory(examples/basic)
 endif()
 
@@ -209,10 +176,6 @@ if(YJDRAGGRID_INSTALL)
         FILES_MATCHING PATTERN "*.h"
     )
 
-    install(FILES ${YJDRAGGRID_COMPAT_HEADERS}
-        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
-    )
-
     install(EXPORT YJDragGridTargets
         FILE YJDragGridTargets.cmake
         NAMESPACE YJDragGrid::
@@ -225,19 +188,11 @@ if(YJDRAGGRID_INSTALL)
         INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/YJDragGrid
     )
 
-    # 0.x 线上每次次版本都可能改公共 API（0.4 改过 insertWidget 索引语义、
-    # 0.5 改过类布局），SameMajorVersion 会把任意 0.x 都判为兼容，让
-    # find_package(YJDragGrid 0.4) 静默拿到 0.5。1.0 之后才回到按主版本兼容。
-    if(PROJECT_VERSION_MAJOR EQUAL 0)
-        set(YJDRAGGRID_PACKAGE_COMPATIBILITY SameMinorVersion)
-    else()
-        set(YJDRAGGRID_PACKAGE_COMPATIBILITY SameMajorVersion)
-    endif()
-
+    # 1.0 起按主版本兼容：find_package(YJDragGrid 1.0) 接受后续 1.x。
     write_basic_package_version_file(
         "${CMAKE_CURRENT_BINARY_DIR}/YJDragGridConfigVersion.cmake"
         VERSION ${PROJECT_VERSION}
-        COMPATIBILITY ${YJDRAGGRID_PACKAGE_COMPATIBILITY}
+        COMPATIBILITY SameMajorVersion
     )
 
     # MIT 要求在分发时附带许可证全文；vcpkg/Conan 端口也会按这个路径检查。

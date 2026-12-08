@@ -24,7 +24,6 @@
 
 #include <functional>
 
-#include <DragGridWidget.h>
 #include <YJDragGrid/DragGridLayout.h>
 #include <YJDragGrid/DragGridWidget.h>
 
@@ -36,12 +35,11 @@ class TestDragGridWidget : public QObject
 
 private slots:
     void metaProperties_areExposed();
-    void compatibilityHeader_exposesLegacyTypeName();
     void dragEnabled_togglesState();
     void isDragging_tracksDragLifecycle();
     void setDragEnabled_trueDuringDrag_keepsDragAlive();
     void propertyNotifications_fireOnChange();
-    void fillIncompleteRowEnabled_roundTripAndCompat();
+    void fillIncompleteRowEnabled_roundTrip();
     void placeholderProperties_roundTrip();
     void dragHandle_canBeSet();
     void emptyText_defaultAndCustom();
@@ -259,13 +257,6 @@ void TestDragGridWidget::metaProperties_areExposed()
     QVERIFY(grid.dragEnabled());
 }
 
-void TestDragGridWidget::compatibilityHeader_exposesLegacyTypeName()
-{
-    ::DragGridWidget grid;
-    grid.setColumnCount(2);
-    QCOMPARE(grid.columnCount(), 2);
-}
-
 void TestDragGridWidget::dragEnabled_togglesState()
 {
     DragGridWidget grid;
@@ -358,10 +349,8 @@ void TestDragGridWidget::propertyNotifications_fireOnChange()
     QCOMPARE(scaleSpy.last().at(0).toReal(), 3.0); // 发的是钳位后的值
 
     QSignalSpy fillSpy(&grid, &DragGridWidget::fillIncompleteRowEnabledChanged);
-    QSignalSpy compatSpy(&grid, &DragGridWidget::compactWhenSparseEnabledChanged);
-    grid.setCompactWhenSparseEnabled(true);
+    grid.setFillIncompleteRowEnabled(true);
     QCOMPARE(fillSpy.count(), 1);
-    QCOMPARE(compatSpy.count(), 1); // 别名与主属性成对发出
 
     QSignalSpy textSpy(&grid, &DragGridWidget::emptyTextChanged);
     grid.setEmptyText(QStringLiteral("empty"));
@@ -369,20 +358,17 @@ void TestDragGridWidget::propertyNotifications_fireOnChange()
     QCOMPARE(textSpy.count(), 1);
 }
 
-void TestDragGridWidget::fillIncompleteRowEnabled_roundTripAndCompat()
+void TestDragGridWidget::fillIncompleteRowEnabled_roundTrip()
 {
     DragGridWidget grid;
 
     QVERIFY(!grid.fillIncompleteRowEnabled());
-    QVERIFY(!grid.compactWhenSparseEnabled());
 
     grid.setFillIncompleteRowEnabled(true);
     QVERIFY(grid.fillIncompleteRowEnabled());
-    QVERIFY(grid.compactWhenSparseEnabled());
 
-    grid.setCompactWhenSparseEnabled(false);
+    grid.setFillIncompleteRowEnabled(false);
     QVERIFY(!grid.fillIncompleteRowEnabled());
-    QVERIFY(!grid.compactWhenSparseEnabled());
 }
 
 void TestDragGridWidget::placeholderProperties_roundTrip()

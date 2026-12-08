@@ -5,6 +5,26 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/spec/v2.0.0.html)。
 
+## [1.0.0] - 2026-12-08
+
+**1.0 is a breaking release.** The deprecated `<DragGridWidget.h>` / `<DragGridLayout.h>` include paths, the `DragGrid` target alias, the `YJDRAGGRID_BUILD_DEMO` build option and the `compactWhenSparseEnabled` alias are removed. Migration steps: [docs/migration-0.x-to-1.0.md](https://github.com/qiuyongjun/YJDragGrid/blob/master/docs/migration-0.x-to-1.0.md).
+
+### Removed
+
+- 删除 `<DragGridWidget.h>` 与 `<DragGridLayout.h>` 两个兼容头：旧路径自 0.6 起标记弃用，1.0 按承诺移除；统一使用 `<YJDragGrid/...>`。
+- 删除目标别名 `DragGrid`（构建树与安装导出都移除），只保留 `YJDragGrid::YJDragGrid`。
+- 删除 CMake 选项兼容别名 `YJDRAGGRID_BUILD_DEMO`，统一使用 `YJDRAGGRID_BUILD_EXAMPLES`。
+- 删除 `compactWhenSparseEnabled` 兼容属性、通知信号，以及 `DragGridLayout::compactWhenSparseEnabled()` / `setCompactWhenSparseEnabled()`；改用 `fillIncompleteRowEnabled` 一族接口。
+
+### Changed
+
+- 版本进入 1.0：`SOVERSION` 跟随主版本号，安装包兼容级别改为 `SameMajorVersion`；1.0 起公共 API 与 ABI 按主版本兼容。
+- 安装产物 consumer 显式要求 `YJDragGrid 1.0`，版本文件路径也纳入发布前验证。
+
+### Added
+
+- `docs/migration-0.x-to-1.0.md`：0.x 到 1.0 的 include、CMake 目标、构建选项、属性与 ABI 迁移清单。
+
 ## [0.7.1] - 2026-12-08
 
 ### Added

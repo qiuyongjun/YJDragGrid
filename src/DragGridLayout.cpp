@@ -375,16 +375,6 @@ void DragGridLayout::setEqualCellSizeEnabled(bool enable)
     invalidate();
 }
 
-bool DragGridLayout::compactWhenSparseEnabled() const
-{
-    return fillIncompleteRowEnabled();
-}
-
-void DragGridLayout::setCompactWhenSparseEnabled(bool enable)
-{
-    setFillIncompleteRowEnabled(enable);
-}
-
 bool DragGridLayout::fillIncompleteRowEnabled() const
 {
     return m_fillIncompleteRowEnabled;

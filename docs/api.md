@@ -93,7 +93,6 @@ A completed drag emits, in this order:
 - A widget that is already managed by the layout is never added twice: `addItem()` refuses the duplicate item. Both a direct `addItem()` call and `QLayout::addWidget()` run `addChildWidget()`, so a card added through either path becomes a child of the layout's host widget and is destroyed with it.
 - `equalCellSizeEnabled` expands cells to fill available row width. With it disabled, cells stay at the minimum cell width and the remaining width is left empty; cells are never shrunk below the minimum.
 - `fillIncompleteRowEnabled` lets incomplete rows distribute their remaining items across the row.
-- `compactWhenSparseEnabled` is a compatibility alias for `fillIncompleteRowEnabled`.
 - Alignment is stored on the layout item itself, the same value `QLayout::setAlignment()` writes. The `alignment` argument of `addWidget()` / `insertWidget()` and later `setAlignment()` calls therefore share one source of truth; changing the alignment after a card was added takes effect on the next layout pass. An axis without an alignment flag fills the cell, matching `QGridLayout`: giving only `Qt::AlignTop` keeps the full cell width and shrinks only the height to the item's size hint.
 - While a card is dragged it is hidden, but its minimum-size contribution is kept. If the dragged card was the largest item, cells, row heights, the placeholder and the scroll range do not shrink during the drag.
 - An empty grid keeps the empty state visible: `sizeHint()` and `heightForWidth()` report a preferred height of `120` px plus the contents margins, so the label is not squeezed into an invalid rectangle inside a plain layout. `minimumSize()` still reports the margins only, so the container can be compressed when the parent layout needs the space.
@@ -114,7 +113,7 @@ A completed drag emits, in this order:
 
 ## Qt Properties
 
-`DragGridWidget` exposes the main configuration options as `Q_PROPERTY`, so they can be configured and observed through Qt's property system. Every property has a `NOTIFY` signal, emitted with the clamped value that actually took effect and skipped when the assignment would not change the value. `compactWhenSparseEnabled` and `fillIncompleteRowEnabled` read the same underlying flag, so both notify signals fire together.
+`DragGridWidget` exposes the main configuration options as `Q_PROPERTY`, so they can be configured and observed through Qt's property system. Every property has a `NOTIFY` signal, emitted with the clamped value that actually took effect and skipped when the assignment would not change the value.
 
 - `columnCount`
 - `minimumCellSize`
@@ -129,7 +128,6 @@ A completed drag emits, in this order:
 - `placeholderPulseDuration`
 - `equalCellSizeEnabled`
 - `fillIncompleteRowEnabled`
-- `compactWhenSparseEnabled`
 - `emptyText`
 - `emptyStateVisible`
 

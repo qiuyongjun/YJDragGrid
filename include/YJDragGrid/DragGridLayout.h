@@ -63,10 +63,6 @@ public:
     // 设置不完整行是否填满整行。
     void setFillIncompleteRowEnabled(bool enable);
 
-    // 返回是否启用不完整行填满整行，兼容旧接口。
-    bool compactWhenSparseEnabled() const;
-    // 设置不完整行是否填满整行，兼容旧接口。
-    void setCompactWhenSparseEnabled(bool enable);
     // 返回当前实际用于布局的列数。
     int effectiveColumnCount() const;
 

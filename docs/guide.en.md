@@ -61,7 +61,6 @@ See the [API contract](api.md) for the public behavior.
 - `QSize minimumCellSize() const` / `void setMinimumCellSize(const QSize &size)` — Query or set the minimum cell size.
 - `bool equalCellSizeEnabled() const` / `void setEqualCellSizeEnabled(bool enable)` — Query or make all cells the same width.
 - `bool fillIncompleteRowEnabled() const` / `void setFillIncompleteRowEnabled(bool enable)` — Query or fill incomplete rows by spreading their remaining items across the row.
-- `bool compactWhenSparseEnabled() const` / `void setCompactWhenSparseEnabled(bool enable)` — Compatibility alias for `fillIncompleteRowEnabled`.
 - `void addWidget(QWidget *widget)` — Append an item; `void insertWidget(int index, QWidget *widget)` — Insert an item by `widgets()` order, clamping out-of-range indices.
 - `void removeWidget(QWidget *widget)` / `void deleteWidget(QWidget *widget)` / `QWidget *takeWidget(int index)` — Remove items (`takeWidget` indexes by `widgets()` order). Removed widgets are hidden and unparented; call `show()` before adding one back. `deleteWidget()` and `clear()` use `deleteLater()`.
 - `void clear()` — Remove and destroy all items.
@@ -122,11 +121,11 @@ cmake --install build --prefix /path/to/install
 ```
 
 ```cmake
-find_package(YJDragGrid 0.7 CONFIG REQUIRED)
+find_package(YJDragGrid 1.0 CONFIG REQUIRED)
 target_link_libraries(YourApp PRIVATE YJDragGrid::YJDragGrid)
 ```
 
-During 0.x only the same minor version is accepted (`find_package(YJDragGrid 0.6)` will not resolve to 0.7); from 1.0 on, compatibility follows the major version.
+From 1.0 on, compatibility follows the major version: `find_package(YJDragGrid 1.0)` accepts later 1.x releases.
 
 ### add_subdirectory
 
@@ -140,10 +139,6 @@ When added as a subdirectory, examples, tests and install rules stay off by defa
 ### Copying the sources
 
 Not recommended: you must enable `CMAKE_AUTOMOC` yourself and define `YJDRAGGRID_STATIC`, otherwise symbols resolve as dllimport on Windows and linking fails.
-
-### Legacy includes
-
-The legacy `DragGrid` target alias and the `<DragGridWidget.h>` / `<DragGridLayout.h>` include paths are kept but deprecated (including one prints a notice) and will be removed in 1.0; new code should use `YJDragGrid::YJDragGrid` and `<YJDragGrid/DragGridWidget.h>`.
 
 ## When to use it
 

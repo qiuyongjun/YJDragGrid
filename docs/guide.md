@@ -61,7 +61,6 @@ grid->setDragHandleProvider([](QWidget *card) -> QWidget * {
 - `QSize minimumCellSize() const` / `void setMinimumCellSize(const QSize &size)` — 查询或设置单元格最小尺寸。
 - `bool equalCellSizeEnabled() const` / `void setEqualCellSizeEnabled(bool enable)` — 查询或设置是否让所有单元格等宽。
 - `bool fillIncompleteRowEnabled() const` / `void setFillIncompleteRowEnabled(bool enable)` — 查询或设置不完整行是否按剩余项目数填满整行。
-- `bool compactWhenSparseEnabled() const` / `void setCompactWhenSparseEnabled(bool enable)` — 兼容旧接口，等同于 `fillIncompleteRowEnabled`。
 - `void addWidget(QWidget *widget)` — 追加子控件；`void insertWidget(int index, QWidget *widget)` — 按 `widgets()` 顺序插入子控件，越界索引会收敛到有效范围。
 - `void removeWidget(QWidget *widget)` / `void deleteWidget(QWidget *widget)` / `QWidget *takeWidget(int index)` — 移除子控件（`takeWidget` 的索引按 `widgets()` 顺序）；控件会被隐藏并解除父子关系，重新加入前需 `show()`；`deleteWidget()` 与 `clear()` 使用 `deleteLater()`。
 - `void clear()` — 清空并销毁所有子控件。
@@ -122,11 +121,11 @@ cmake --install build --prefix /path/to/install
 ```
 
 ```cmake
-find_package(YJDragGrid 0.7 CONFIG REQUIRED)
+find_package(YJDragGrid 1.0 CONFIG REQUIRED)
 target_link_libraries(YourApp PRIVATE YJDragGrid::YJDragGrid)
 ```
 
-0.x 期间只接受同一个次版本（`find_package(YJDragGrid 0.6)` 不会接受 0.7），1.0 之后恢复按主版本兼容。
+1.0 起按主版本兼容：`find_package(YJDragGrid 1.0)` 接受后续 1.x。
 
 ### add_subdirectory
 
@@ -140,10 +139,6 @@ target_link_libraries(YourApp PRIVATE YJDragGrid::YJDragGrid)
 ### 直接拷源码
 
 不推荐：需要自己打开 `CMAKE_AUTOMOC` 并定义 `YJDRAGGRID_STATIC`，否则 Windows 上符号会按 dllimport 解析而链接失败。
-
-### 旧 include 兼容
-
-旧目标别名 `DragGrid` 与 `<DragGridWidget.h>` / `<DragGridLayout.h>` 包含路径仍保留但已弃用（包含时打印提示），将在 1.0 移除；新代码请用 `YJDragGrid::YJDragGrid` 与 `<YJDragGrid/DragGridWidget.h>`。
 
 ## 适用场景
 

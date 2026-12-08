@@ -20,7 +20,7 @@ private:
 private slots:
     void initTestCase();
 
-    void fillIncompleteRowEnabled_roundTripAndCompat();
+    void fillIncompleteRowEnabled_roundTrip();
     void fillIncompleteRowEnabled_stretchesSparseFirstRow();
     void fillIncompleteRowEnabled_stretchesLastRow();
     void fillIncompleteRowEnabled_keepsFullRowsUnchanged();
@@ -98,20 +98,17 @@ void addItems(DragGridLayout *layout, int count)
 
 } // namespace
 
-void TestDragGridLayout::fillIncompleteRowEnabled_roundTripAndCompat()
+void TestDragGridLayout::fillIncompleteRowEnabled_roundTrip()
 {
     DragGridLayout layout;
 
     QVERIFY(!layout.fillIncompleteRowEnabled());
-    QVERIFY(!layout.compactWhenSparseEnabled());
 
     layout.setFillIncompleteRowEnabled(true);
     QVERIFY(layout.fillIncompleteRowEnabled());
-    QVERIFY(layout.compactWhenSparseEnabled());
 
-    layout.setCompactWhenSparseEnabled(false);
+    layout.setFillIncompleteRowEnabled(false);
     QVERIFY(!layout.fillIncompleteRowEnabled());
-    QVERIFY(!layout.compactWhenSparseEnabled());
 }
 
 void TestDragGridLayout::fillIncompleteRowEnabled_stretchesSparseFirstRow()
