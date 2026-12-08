@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16...3.28)
 
-project(YJDragGrid VERSION 0.7.0 LANGUAGES CXX)
+project(YJDragGrid VERSION 0.7.1 LANGUAGES CXX)
 
 # 安装目录变量要在声明目标导出接口之前就可用：INSTALL_INTERFACE 与
 # install(DESTINATION) 必须用同一个变量，否则自定义安装目录时两处失配。
