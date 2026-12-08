@@ -29,6 +29,7 @@ option(YJDRAGGRID_BUILD_SHARED "Build YJDragGrid as a shared library" OFF)
 option(YJDRAGGRID_BUILD_EXAMPLES "Build YJDragGrid example applications" ${YJDRAGGRID_DEFAULT_BUILD_EXAMPLES})
 option(YJDRAGGRID_BUILD_DEMO "Compatibility alias for YJDRAGGRID_BUILD_EXAMPLES" ${YJDRAGGRID_BUILD_EXAMPLES})
 option(YJDRAGGRID_BUILD_TESTS "Build YJDragGrid tests" ${YJDRAGGRID_IS_TOP_LEVEL})
+option(YJDRAGGRID_BUILD_BENCHMARKS "Build YJDragGrid performance baseline executables" OFF)
 # 作为子目录被宿主工程引入时默认不安装：否则宿主执行 install 会把本库的头文件与
 # 导出文件一并塞进它的安装树，而宿主通常并不想分发这个依赖。顶层构建仍默认安装。
 option(YJDRAGGRID_INSTALL "Install YJDragGrid targets and headers" ${YJDRAGGRID_IS_TOP_LEVEL})
@@ -183,6 +184,14 @@ if(YJDRAGGRID_BUILD_TESTS)
         yjdraggrid_apply_warnings(${test_name})
         add_test(NAME ${test_name} COMMAND ${test_name})
     endforeach()
+endif()
+
+# 性能基线工具：不默认构建，也不进 CI；本地用 -DYJDRAGGRID_BUILD_BENCHMARKS=ON
+# 打开，输出耗时数据用于决策，不设阈值。
+if(YJDRAGGRID_BUILD_BENCHMARKS)
+    add_executable(BenchDragGrid benchmarks/BenchDragGrid.cpp)
+    target_link_libraries(BenchDragGrid PRIVATE YJDragGrid::YJDragGrid)
+    yjdraggrid_apply_warnings(BenchDragGrid)
 endif()
 
 if(YJDRAGGRID_INSTALL)
