@@ -1,5 +1,6 @@
 #include <QTest>
 #include <QAbstractAnimation>
+#include <QApplication>
 #include <QCursor>
 #include <QFrame>
 #include <QGraphicsOpacityEffect>
@@ -20,6 +21,8 @@
 #include <QWidget>
 #include <QWidgetItem>
 #include <QWindow>
+
+#include <functional>
 
 #include <DragGridWidget.h>
 #include <YJDragGrid/DragGridLayout.h>
@@ -52,10 +55,12 @@ private slots:
     void escapeDuringDrag_restoresOriginalOrder();
     void dragTakesKeyboardGrab_soEscapeReachesGrid();
     void keyboardDrag_ghostFollowsPlaceholder();
+    void keyboardDrag_layoutChange_keepsGhostOnPlaceholder();
     void deleteWidget_duringDrag_removesDraggedWidget();
     void setDragEnabled_falseDuringDrag_cancelsDrag();
     void zeroAnimationDuration_reordersDirectly();
     void mouseDrag_smallMoveKeepsGhostAnchored();
+    void mouseDrag_releasePositionWinsOverLastMove();
     void mouseDrag_releaseAtOriginalIndexRestoresGeometry();
     void mouseDrag_reordersWithStretchedLastRow();
     void keyboardDrag_doesNotAutoScroll();
@@ -94,6 +99,9 @@ private slots:
     void crossGridTransfer_thenReAddSameCard_keepsWiring();
     void hideDuringDrag_cancelsDrag();
     void hideAfterPress_doesNotStartDragOnMove();
+    void dragStart_focusOutRemovesCard_abortsWithoutDragging();
+    void dragStart_focusOutDisablesDrag_keepsCardVisible();
+    void dragStart_hideEventRemovesCard_abortsSafely();
     void nestedGrid_keepsKeyHandlingOnInnerGrid();
     void keyFilters_removedWhenChildReparentedOutOfCard();
     void mousePressDuringKeyboardDrag_doesNotHideCard();
@@ -167,6 +175,29 @@ void sendMouseToGrid(DragGridWidget *grid, QEvent::Type type, const QPoint &pos,
     QMouseEvent event(type, pos, grid->mapToGlobal(pos), button, buttons, Qt::NoModifier);
     QCoreApplication::sendEvent(grid, &event);
 }
+
+// 在目标控件收到指定事件时同步执行一次回调：模拟业务槽函数在拖拽启动的
+// clearFocus()/hide() 同步派发过程中重入网格 API。
+class OneShotEventHook : public QObject
+{
+public:
+    explicit OneShotEventHook(QEvent::Type type) : m_type(type) {}
+
+    std::function<void()> callback;
+
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() == m_type && callback) {
+            auto action = std::move(callback);
+            callback = nullptr;
+            action();
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    QEvent::Type m_type;
+};
 
 void dragThroughPoints(DragGridWidget *grid, const QPoint &from,
                        const QList<QPoint> &waypoints, const QPoint &to)
@@ -726,6 +757,45 @@ void TestDragGridWidget::keyboardDrag_ghostFollowsPlaceholder()
     QVERIFY(!QWidget::keyboardGrabber());
 }
 
+void TestDragGridWidget::keyboardDrag_layoutChange_keepsGhostOnPlaceholder()
+{
+    // 回归测试：键盘拖拽中修改列数或容器尺寸后，镜像必须与占位符一起刷新。
+    // 修复前镜像停在旧坐标，要等下一次方向键才跟上。
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    auto *third = createItem(QStringLiteral("third"));
+    prepareGrid(&grid, first, second, third);
+    grid.setDragEnabled(true);
+    grid.activateWindow();
+    first->setFocus();
+    QCoreApplication::processEvents();
+
+    QTest::keyClick(&grid, Qt::Key_Space);
+    QCoreApplication::processEvents();
+
+    auto *ghost = grid.findChild<QLabel *>(QStringLiteral("GridDragGhost"));
+    auto *placeholder = grid.findChild<QFrame *>(QStringLiteral("GridPlaceholder"));
+    QVERIFY(ghost);
+    QVERIFY(placeholder);
+
+    const QRect ghostBefore = ghost->geometry();
+    grid.resize(720, 140);
+    QCoreApplication::processEvents();
+
+    // 单元格变宽，占位符中心随之移动：镜像必须同步，而不是停在旧坐标。
+    QVERIFY(ghost->geometry() != ghostBefore);
+    QCOMPARE(ghost->geometry().center(), placeholder->geometry().center());
+
+    grid.setColumnCount(2);
+    QCoreApplication::processEvents();
+    QCOMPARE(ghost->geometry().center(), placeholder->geometry().center());
+
+    QTest::keyClick(&grid, Qt::Key_Escape);
+    QCoreApplication::processEvents();
+    QVERIFY(!grid.isDragging());
+}
+
 void TestDragGridWidget::deleteWidget_duringDrag_removesDraggedWidget()
 {
     DragGridWidget grid;
@@ -844,6 +914,39 @@ void TestDragGridWidget::mouseDrag_releaseAtOriginalIndexRestoresGeometry()
                                                        QStringLiteral("third")}));
     QCOMPARE(second->geometry(), originalGeometry);
     QVERIFY(second->isVisible());
+    QVERIFY(!grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
+}
+
+void TestDragGridWidget::mouseDrag_releasePositionWinsOverLastMove()
+{
+    // 回归测试：释放坐标与最后一次 MouseMove 不同（事件压缩丢掉末次移动）时，
+    // 落点必须按释放坐标提交。修复前直接使用上一次移动留下的占位索引，
+    // 在 third 单元格释放仍会落在 second 之后。
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    auto *third = createItem(QStringLiteral("third"));
+    prepareGrid(&grid, first, second, third);
+    grid.setDragEnabled(true);
+
+    const QPoint pressPos = first->geometry().center();
+    const QPoint movePos = second->geometry().center();
+    // 落在 third 单元格右半区（插入到其后）；不能取 center()：整数尺寸下
+    // center() 可能压在中线上被判为左半区。
+    const QPoint releasePos(third->geometry().right() - 2, third->geometry().center().y());
+
+    sendMouseToGrid(&grid, QEvent::MouseButtonPress, pressPos, Qt::LeftButton, Qt::LeftButton);
+    sendMouseToGrid(&grid, QEvent::MouseMove, movePos, Qt::NoButton, Qt::LeftButton);
+    QCoreApplication::processEvents();
+
+    // 不再发送 MouseMove，直接在 third 单元格右半区释放。
+    sendMouseToGrid(&grid, QEvent::MouseButtonRelease, releasePos, Qt::LeftButton, Qt::NoButton);
+    QCoreApplication::processEvents();
+
+    QCOMPARE(objectNames(grid.widgets()), QStringList({QStringLiteral("second"),
+                                                       QStringLiteral("third"),
+                                                       QStringLiteral("first")}));
+    QVERIFY(first->isVisible());
     QVERIFY(!grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
 }
 
@@ -2983,6 +3086,97 @@ void TestDragGridWidget::hideAfterPress_doesNotStartDragOnMove()
     QCoreApplication::processEvents();
     QVERIFY(!grid.isDragging());
     QVERIFY(first->isVisible());
+}
+
+void TestDragGridWidget::dragStart_focusOutRemovesCard_abortsWithoutDragging()
+{
+    // 回归测试：clearFocus() 在拖拽启动途中同步派发 FocusOut，业务槽函数
+    // 移出（延迟删除）卡片。修复前启动流程继续执行：卡片被隐藏、拖拽态指向
+    // 已摘除对象，destroyed 回调又已断开，deleteLater 之后即成为悬垂指针。
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    prepareGrid(&grid, first, second);
+    grid.setDragEnabled(true);
+    grid.activateWindow();
+    first->setFocus();
+    QCoreApplication::processEvents();
+    QCOMPARE(QApplication::focusWidget(), static_cast<QWidget *>(first));
+
+    OneShotEventHook focusOutHook(QEvent::FocusOut);
+    QPointer<QWidget> firstGuard(first);
+    focusOutHook.callback = [&grid, first]() { grid.deleteWidget(first); };
+    first->installEventFilter(&focusOutHook);
+
+    QSignalSpy startedSpy(&grid, &DragGridWidget::dragStarted);
+    beginMouseDrag(&grid, first->geometry().center(), second->geometry().center());
+    QCoreApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+    QCOMPARE(startedSpy.count(), 0);
+    QVERIFY(!grid.isDragging());
+    QCOMPARE(grid.widgetCount(), 1);
+    QVERIFY(firstGuard.isNull());
+    QVERIFY(!grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
+}
+
+void TestDragGridWidget::dragStart_focusOutDisablesDrag_keepsCardVisible()
+{
+    // clearFocus() 槽函数禁用拖拽：启动必须中止，且卡片不得停留在隐藏状态。
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    prepareGrid(&grid, first, second);
+    grid.setDragEnabled(true);
+    grid.activateWindow();
+    first->setFocus();
+    QCoreApplication::processEvents();
+    QCOMPARE(QApplication::focusWidget(), static_cast<QWidget *>(first));
+
+    OneShotEventHook focusOutHook(QEvent::FocusOut);
+    focusOutHook.callback = [&grid]() { grid.setDragEnabled(false); };
+    first->installEventFilter(&focusOutHook);
+
+    QSignalSpy startedSpy(&grid, &DragGridWidget::dragStarted);
+    beginMouseDrag(&grid, first->geometry().center(), second->geometry().center());
+    QCoreApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+    QCOMPARE(startedSpy.count(), 0);
+    QVERIFY(!grid.isDragging());
+    QVERIFY(!grid.dragEnabled());
+    QCOMPARE(grid.widgetCount(), 2);
+    QVERIFY(first->isVisible());
+    QVERIFY(!grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
+}
+
+void TestDragGridWidget::dragStart_hideEventRemovesCard_abortsSafely()
+{
+    // hide() 同样同步派发事件：卡片在自己的 Hide 事件里被移出网格，启动
+    // 必须在 hide() 之后重新核对，不能带着已摘除的卡片进入 Dragging。
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    prepareGrid(&grid, first, second);
+    grid.setDragEnabled(true);
+
+    OneShotEventHook hideHook(QEvent::Hide);
+    hideHook.callback = [&grid, first]() { grid.removeWidget(first); };
+    first->installEventFilter(&hideHook);
+
+    QSignalSpy startedSpy(&grid, &DragGridWidget::dragStarted);
+    beginMouseDrag(&grid, first->geometry().center(), second->geometry().center());
+    QCoreApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+    QCOMPARE(startedSpy.count(), 0);
+    QVERIFY(!grid.isDragging());
+    QCOMPARE(grid.widgetCount(), 1);
+    QVERIFY(!first->isVisible());
+    QVERIFY(!grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
+
+    // removeWidget() 已把所有权交回调用方。
+    delete first;
 }
 
 QTEST_MAIN(TestDragGridWidget)

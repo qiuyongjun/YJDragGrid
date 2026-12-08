@@ -255,10 +255,17 @@ void DragGridLayout::setGeometry(const QRect &rect)
         // 都写入这里，布局不再维护第二份对齐状态。
         const Qt::Alignment alignment = item->alignment();
         if (alignment) {
-            itemRect.setSize(expandedSizeForItem(m_items[index], cell.size()));
+            // 未设置对齐的轴填满单元格，与 QGridLayout 一致：只写 AlignTop
+            // 时不得把宽度一并收缩到 sizeHint。QStyle::alignedRect() 对缺失
+            // 的轴按居中处理，配合填满尺寸等价于不约束。
+            const QSize preferred = expandedSizeForItem(m_items[index], cell.size());
+            const Qt::Alignment horizontal = alignment & Qt::AlignHorizontal_Mask;
+            const Qt::Alignment vertical = alignment & Qt::AlignVertical_Mask;
+            const QSize alignedSize(horizontal ? preferred.width() : cell.width(),
+                                    vertical ? preferred.height() : cell.height());
             itemRect = QStyle::alignedRect(Qt::LeftToRight,
                                            alignment,
-                                           itemRect.size(),
+                                           alignedSize,
                                            cell);
         }
 
@@ -685,7 +692,10 @@ void DragGridLayout::setWidgetGeometryAnimated(QWidget *widget, const QRect &tar
     }
 
     // 首次布局或隐藏控件时直接定位，避免初始加载动画。
+    // 直接定位前必须先停掉旧动画：隐藏期间动画仍在运行，结束时会按旧目标
+    // 写回几何，把这之后的直接定位覆盖掉（探针复现：宽度 600 被写回 400）。
     if (!widget->isVisible() || widget->geometry().isEmpty()) {
+        stopAnimationForWidget(widget);
         widget->setGeometry(target);
         return;
     }

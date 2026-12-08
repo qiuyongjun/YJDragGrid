@@ -937,6 +937,12 @@ void DragGridWidget::mouseReleaseEvent(QMouseEvent *event)
     }
 
     if (m_dragState == DragState::Dragging) {
+        // 释放事件的坐标才是最终落点：事件压缩可能丢掉最后一次 MouseMove，
+        // 只按缓存的占位索引提交会把卡片放到旧格。坐标没变则不重算：拖拽中
+        // 外部增删卡片后占位索引已随布局调整，重算会丢掉保持的落点槽位。
+        if (event->pos() != m_lastDragFeedbackPos) {
+            updateDragFeedback(event->pos());
+        }
         finishDrag();
         // show() 可能已经消费掉 dirty 标记，而落位动画需要一次以幽灵位置为
         // 起点的布局计算，这里强制重新布局。
@@ -1153,7 +1159,7 @@ bool DragGridWidget::startDragOperation(QWidget *widget, const QPoint &offset, b
         return false;
     }
 
-    const int originalIndex = indexOfWidget(widget);
+    int originalIndex = indexOfWidget(widget);
     if (originalIndex < 0) {
         return false;
     }
@@ -1169,6 +1175,15 @@ bool DragGridWidget::startDragOperation(QWidget *widget, const QPoint &offset, b
 
     createDragGhost(widget);
 
+    // 只清"仍属于本卡片"的临时状态：focusOut/hide 的槽函数若已接管拖拽
+    //（取消或开始了另一张卡片的拖拽），不得清掉对方的状态。
+    const auto rollbackStart = [this, &guardedWidget]() {
+        QWidget *current = guardedWidget.data();
+        if (!current || m_draggedWidget == current) {
+            cleanupDragUi();
+        }
+    };
+
     // 焦点若在被拖拽控件（或其子控件）上，先收走焦点再隐藏：
     // 否则焦点会转移到下一个控件，QScrollArea 会随之滚动视口（Qt 6.9+ 行为），
     // 表现为拖拽一开始内容就跳走。
@@ -1176,7 +1191,36 @@ bool DragGridWidget::startDragOperation(QWidget *widget, const QPoint &offset, b
     if (focusedWidget && (focusedWidget == widget || widget->isAncestorOf(focusedWidget))) {
         focusedWidget->clearFocus();
     }
+
+    // clearFocus() 与随后的 hide() 都会同步派发事件，业务槽函数可能在这一刻
+    // 禁用拖拽、把卡片移出网格甚至销毁它：此时尚未进入 Dragging，释放与取消
+    // 路径都兜不住底。启动必须按"卡片仍存活、仍受管、仍是本次拖拽目标、
+    // 拖拽仍启用"重新核对，任一失效都回滚，否则卡片被隐藏后没有任何路径能
+    // 恢复，或拖拽态指向已摘除对象（摘除时 destroyed 回调已断开，延迟删除
+    // 后即成为悬垂指针）。
+    widget = guardedWidget.data();
+    originalIndex = widget ? indexOfWidget(widget) : -1;
+    if (!widget || originalIndex < 0 || !m_dragEnable || m_draggedWidget != widget) {
+        rollbackStart();
+        return false;
+    }
+
     widget->hide();
+
+    // hide() 之后同样重新核对：卡片在自己的 Hide 事件里被移出是最隐蔽的一条
+    // 重入路径，不复查就会带着已摘除的卡片进入 Dragging。
+    widget = guardedWidget.data();
+    originalIndex = widget ? indexOfWidget(widget) : -1;
+    if (!widget || originalIndex < 0 || !m_dragEnable || m_draggedWidget != widget) {
+        // 卡片是本函数隐藏的：仍受管时补一次 show() 恢复原状；已被业务方移出
+        // 网格的卡片保持其处理后的状态，不强行放回。
+        const bool restoreVisible = widget && indexOfWidget(widget) >= 0;
+        rollbackStart();
+        if (restoreVisible) {
+            widget->show();
+        }
+        return false;
+    }
 
     // 键盘也必须由网格接管：clearFocus() 之后没有任何控件持有焦点，被拖卡片又
     // 被隐藏，Escape / 方向键 / Enter 会投递给窗口而不是网格。鼠标拖拽同样受影响
@@ -1345,6 +1389,7 @@ void DragGridWidget::cleanupDragUi()
     m_draggedWidget = nullptr;
     m_dragPointOffset = QPoint();
     m_dragGhostCursorOffset = QPoint();
+    m_lastDragFeedbackPos = QPoint();
 
     m_scrollTimer->stop();
     m_dragScrollArea = nullptr;
@@ -1525,6 +1570,17 @@ void DragGridWidget::refreshPlaceholderAfterLayoutChange()
 
     m_gridLayout->activate();
     updatePlaceholder();
+
+    // 键盘拖拽没有鼠标移动事件驱动镜像：布局参数或顺序变化后镜像必须跟着
+    // 占位符走，否则会停在旧坐标，直到下一次方向键。鼠标拖拽的镜像跟随
+    // 光标，由 updateDragFeedback() 驱动，这里不能抢先移动。
+    if (mouseGrabber() != this && keyboardGrabber() == this) {
+        const QRect placeholderRect = m_gridLayout->placeholderRectAt(m_gridLayout->placeholderIndex());
+        if (placeholderRect.isValid()) {
+            updateDragGhostPosition(placeholderRect.center());
+        }
+    }
+
     ensurePlaceholderVisible();
 }
 
@@ -1597,6 +1653,7 @@ void DragGridWidget::updateDragGhostPosition(const QPoint &cursorPos)
 
 void DragGridWidget::updateDragFeedback(const QPoint &cursorPos)
 {
+    m_lastDragFeedbackPos = cursorPos;
     updateDragGhostPosition(cursorPos);
 
     const int placeholderIndex = m_gridLayout->targetIndexAt(cursorPos);

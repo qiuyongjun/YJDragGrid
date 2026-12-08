@@ -278,7 +278,8 @@ private:
     void flushPendingDragCanceled();
     void cleanupDragUi();
     void updatePlaceholder();
-    // 拖拽中布局参数变化后重算占位符几何，避免落点提示停在旧矩形。
+    // 拖拽中布局参数或顺序变化后重算占位符几何，并把键盘拖拽的镜像对齐到
+    // 新占位符中心，避免落点提示与镜像停在旧矩形。
     void refreshPlaceholderAfterLayoutChange();
     void autoScroll();
     void ensurePlaceholderVisible();
@@ -327,6 +328,10 @@ private:
     QPoint m_pressOffset;
     QPoint m_dragPointOffset;
     QPoint m_dragGhostCursorOffset;
+    // 最近一次鼠标拖拽反馈使用的容器坐标。释放坐标与它相同就不再重算落点：
+    // 拖拽期间外部增删卡片会让占位索引随布局调整，按坐标重算会把"保持的
+    // 槽位"改成坐标下的新槽位。
+    QPoint m_lastDragFeedbackPos;
 
     QWidget *m_dragGhostWidget = nullptr;
     QLabel  *m_emptyStateLabel = nullptr;

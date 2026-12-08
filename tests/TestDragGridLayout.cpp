@@ -51,6 +51,8 @@ private slots:
     void minimumCellSize_reflectsRuntimeWidgetMinimumSize();
     void ignoredHiddenWidget_keepsMinimumCellSize();
     void setAlignment_affectsItemGeometry();
+    void setAlignment_singleAxis_keepsOtherAxisFilled();
+    void hiddenWidget_geometryNotOverwrittenByStaleAnimation();
     void minimumSize_widthCoversOccupiedColumns();
     void equalCellSize_disabledKeepsMinimumCellWidth();
     void repeatedLayoutWithSameTarget_keepsAnimationProgress();
@@ -1000,6 +1002,80 @@ void TestDragGridLayout::setAlignment_affectsItemGeometry()
     byAdd->show();
     layout->activate();
     QCOMPARE(byAdd->geometry(), QRect(150, 120, 50, 40));
+
+    clearLayout(layout);
+}
+
+void TestDragGridLayout::setAlignment_singleAxis_keepsOtherAxisFilled()
+{
+    // 回归测试：只设置单轴对齐时，未约束的轴必须填满单元格（与 QGridLayout
+    // 一致）。修复前任意对齐标记都会把宽高一起收缩到 sizeHint：只写
+    // AlignTop 的卡片宽度从 200 变成 50。
+    QWidget container;
+    auto *layout = new DragGridLayout(&container);
+    layout->setColumnCount(1);
+    layout->setMinimumCellSize(QSize(200, 120));
+    layout->setSpacing(0);
+    layout->setContentsMargins(0, 0, 0, 0);
+    container.setLayout(layout);
+    container.setGeometry(0, 0, 200, 240);
+
+    auto *topAligned = new QWidget;
+    topAligned->setMinimumSize(50, 40);
+    layout->addWidget(topAligned, Qt::AlignTop);
+    topAligned->show();
+    layout->activate();
+
+    QCOMPARE(topAligned->geometry(), QRect(0, 0, 200, 40));
+
+    auto *leftAligned = new QWidget;
+    leftAligned->setMinimumSize(50, 40);
+    layout->addWidget(leftAligned, Qt::AlignLeft);
+    leftAligned->show();
+    layout->activate();
+
+    QCOMPARE(leftAligned->geometry(), QRect(0, 120, 50, 120));
+
+    clearLayout(layout);
+}
+
+void TestDragGridLayout::hiddenWidget_geometryNotOverwrittenByStaleAnimation()
+{
+    // 回归测试：隐藏控件的直接定位必须先停掉仍在运行的几何动画。
+    // 修复前动画继续跑完并按旧目标写回几何（探针：宽度 600 被写回 400）。
+    QWidget container;
+    auto *layout = new DragGridLayout(&container);
+    layout->setColumnCount(1);
+    layout->setMinimumCellSize(QSize(100, 100));
+    layout->setSpacing(0);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setAnimationDuration(200);
+    container.setLayout(layout);
+    container.setGeometry(0, 0, 400, 100);
+
+    auto *card = createLayoutItem();
+    layout->addWidget(card);
+    layout->activate(); // 隐藏期的首次布局直接定位
+
+    container.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&container));
+    card->show();
+    layout->activate();
+    QCOMPARE(card->geometry(), QRect(0, 0, 400, 100));
+
+    // 宽度 400 → 600 启动一次动画。
+    container.resize(600, 100);
+    layout->activate();
+
+    // 动画进行中隐藏控件，再把布局目标改到 300。
+    card->hide();
+    container.resize(300, 100);
+    layout->activate();
+    QCOMPARE(card->geometry(), QRect(0, 0, 300, 100));
+
+    // 旧动画若未被停止，会在约 200ms 后把宽度写回 600。
+    QTest::qWait(300);
+    QCOMPARE(card->geometry(), QRect(0, 0, 300, 100));
 
     clearLayout(layout);
 }
