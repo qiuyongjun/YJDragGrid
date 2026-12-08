@@ -102,6 +102,8 @@ private slots:
     void dragStart_focusOutRemovesCard_abortsWithoutDragging();
     void dragStart_focusOutDisablesDrag_keepsCardVisible();
     void dragStart_hideEventRemovesCard_abortsSafely();
+    void windowMousePress_onCardChild_startsDrag();
+    void windowMousePress_onCardButton_doesNotStartDrag();
     void nestedGrid_keepsKeyHandlingOnInnerGrid();
     void keyFilters_removedWhenChildReparentedOutOfCard();
     void mousePressDuringKeyboardDrag_doesNotHideCard();
@@ -3177,6 +3179,99 @@ void TestDragGridWidget::dragStart_hideEventRemovesCard_abortsSafely()
 
     // removeWidget() 已把所有权交回调用方。
     delete first;
+}
+
+void TestDragGridWidget::windowMousePress_onCardChild_startsDrag()
+{
+    // 回归测试：鼠标事件按真实窗口系统路径派发——命中卡片子控件后沿父链
+    // 传播，网格在自己的坐标系里收到按下。此前的鼠标用例全部直接 sendEvent
+    // 给网格，子控件命中与坐标映射没有覆盖。
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    prepareGrid(&grid, first, second);
+    grid.setDragEnabled(true);
+
+    auto *child = new QWidget(first);
+    child->setObjectName(QStringLiteral("cardChild"));
+    child->setGeometry(20, 20, 60, 60);
+    child->show();
+    QCoreApplication::processEvents();
+
+    QWindow *window = grid.windowHandle();
+    QVERIFY(window);
+
+    const QPoint pressGlobal = child->mapToGlobal(child->rect().center());
+    const QPoint pressInWindow = window->mapFromGlobal(pressGlobal);
+    const QPoint pressInGrid = grid.mapFromGlobal(pressGlobal);
+
+    QSignalSpy startedSpy(&grid, &DragGridWidget::dragStarted);
+
+    // QWindow 重载走 QPA 派发：普通 QWidget 子控件默认忽略鼠标按下，事件沿
+    // 父链传播到网格；网格用 childAt() 反查并按卡片坐标建立按下态。
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, pressInWindow);
+    QCoreApplication::processEvents();
+    QVERIFY(!grid.isDragging());
+    QVERIFY(!grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
+
+    // 越阈值移动（QTest::mouseMove 只挪光标不发事件，直接给网格发 move）。
+    sendMouseToGrid(&grid, QEvent::MouseMove, pressInGrid + QPoint(40, 0),
+                    Qt::NoButton, Qt::LeftButton);
+    QCoreApplication::processEvents();
+
+    QCOMPARE(startedSpy.count(), 1);
+    QVERIFY(grid.isDragging());
+    // 鼠标拖拽必须持有抓取，释放事件才不会丢失。
+    QCOMPARE(QWidget::mouseGrabber(), static_cast<QWidget *>(&grid));
+
+    sendMouseToGrid(&grid, QEvent::MouseButtonRelease, pressInGrid + QPoint(40, 0),
+                    Qt::LeftButton, Qt::NoButton);
+    QCoreApplication::processEvents();
+    QVERIFY(!grid.isDragging());
+    QVERIFY(first->isVisible());
+    QVERIFY(!grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
+}
+
+void TestDragGridWidget::windowMousePress_onCardButton_doesNotStartDrag()
+{
+    // 真实窗口路径上，按钮会接受并消费按下事件：它既不传播到网格，也不
+    // 允许随后的移动启动拖拽——卡片内可点击控件的行为必须保持原样。
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    prepareGrid(&grid, first, second);
+    grid.setDragEnabled(true);
+
+    auto *button = new QPushButton(QStringLiteral("action"), first);
+    button->setGeometry(10, 10, 80, 30);
+    button->show();
+    QCoreApplication::processEvents();
+
+    QWindow *window = grid.windowHandle();
+    QVERIFY(window);
+
+    const QPoint buttonGlobal = button->mapToGlobal(button->rect().center());
+    const QPoint buttonInWindow = window->mapFromGlobal(buttonGlobal);
+    const QPoint buttonInGrid = grid.mapFromGlobal(buttonGlobal);
+
+    QSignalSpy startedSpy(&grid, &DragGridWidget::dragStarted);
+    QSignalSpy clickedSpy(button, &QPushButton::clicked);
+
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, buttonInWindow);
+    QCoreApplication::processEvents();
+
+    // 按下被按钮消费；即使越过阈值也不得启动拖拽。
+    sendMouseToGrid(&grid, QEvent::MouseMove, buttonInGrid + QPoint(40, 0),
+                    Qt::NoButton, Qt::LeftButton);
+    QCoreApplication::processEvents();
+    QCOMPARE(startedSpy.count(), 0);
+    QVERIFY(!grid.isDragging());
+    QVERIFY(first->isVisible());
+    QVERIFY(!grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
+
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, buttonInWindow);
+    QCoreApplication::processEvents();
+    QCOMPARE(clickedSpy.count(), 1);
 }
 
 QTEST_MAIN(TestDragGridWidget)
