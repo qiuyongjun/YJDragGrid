@@ -3,6 +3,7 @@
 #include <QEvent>
 #include <QLayoutItem>
 #include <QMargins>
+#include <QPointer>
 #include <QPropertyAnimation>
 #include <QSizePolicy>
 #include <QStyle>
@@ -425,12 +426,18 @@ int DragGridLayout::indexOf(QWidget *widget) const
 
 QWidget *DragGridLayout::takeWidget(int index)
 {
+    // takeAt() 会在摘除后同步发出 widgetRemoved，槽函数可能就地销毁控件。
+    // 通知前先给控件挂 QPointer：通知后再读 item->widget() 可能已是悬垂指针，
+    // 交回调用方会让后续 hide()/setParent() 落在已释放对象上。
+    QLayoutItem *existing = itemAt(index);
+    QPointer<QWidget> widgetGuard = existing ? existing->widget() : nullptr;
+
     QLayoutItem *item = takeAt(index);
     if (!item) {
         return nullptr;
     }
 
-    QWidget *widget = item->widget();
+    QWidget *widget = widgetGuard.data();
     delete item;
     return widget;
 }
@@ -802,9 +809,16 @@ int DragGridLayout::targetIndexAt(const QPoint &pos) const
     const int layoutSpacing = qMax(0, spacing());
     const int stepHeight = qMax(1, cellSize.height() + layoutSpacing);
     const int rows = qMax(1, (itemCount + columns - 1) / columns);
-    const int row = qBound(0, (pos.y() - contentRect.top()) / stepHeight, rows - 1);
 
-    const int slotIndex = targetIndexInRow(pos, row, contentRect, columns, cellSize, itemCount);
+    // 最后一行下方的空白不属于任何单元格：把 y 限制进末行后仍由 x 决定落点，
+    // 会把"拖到网格下方"错算成末行中间的插入位（4 项 2 列时返回索引 1）。
+    // 该区域直接视为追加到末尾，后续占位补偿照常生效。
+    const int lastRowBottom = contentRect.top() + rows * stepHeight - layoutSpacing;
+    const int slotIndex = pos.y() >= lastRowBottom
+            ? itemCount
+            : targetIndexInRow(pos,
+                               qBound(0, (pos.y() - contentRect.top()) / stepHeight, rows - 1),
+                               contentRect, columns, cellSize, itemCount);
 
     // 拖拽中被拖项的占位槽被保留：光标命中的是"含占位槽"的静态单元格序号，
     // 换算为"排除被拖项后的插入位"时，位于占位槽右侧的序号要减 1。补偿

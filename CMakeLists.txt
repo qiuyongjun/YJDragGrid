@@ -65,10 +65,11 @@ set(CMAKE_AUTORCC ON)
 # 链到 Qt6::Widgets：两套 Qt 进同一个可执行文件，Windows 上是重复符号，Linux 上
 # 是两套运行时互相顶替符号，症状都不指向真正的原因。
 # 判据用宿主已建出的目标而不是 QT_VERSION_MAJOR：直接写 find_package(Qt5 ...) 的
-# 宿主不会定义该变量，但一定会留下 Qt5::Widgets。
-if(TARGET Qt5::Widgets AND NOT TARGET Qt6::Widgets)
+# 宿主不会定义该变量，但一定会留下 Qt5::Core。只看 Widgets 会漏掉只引入了 Core
+# 的宿主，在机器同时装有 Qt6 时把本库误选到 Qt6。
+if(TARGET Qt5::Core AND NOT TARGET Qt6::Core)
     set(QT_VERSION_MAJOR 5)
-elseif(TARGET Qt6::Widgets AND NOT TARGET Qt5::Widgets)
+elseif(TARGET Qt6::Core AND NOT TARGET Qt5::Core)
     set(QT_VERSION_MAJOR 6)
 elseif(NOT DEFINED QT_VERSION_MAJOR)
     find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Widgets)

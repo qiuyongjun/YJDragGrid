@@ -394,9 +394,17 @@ void DragGridWidget::clear()
     // 用 takeAt 而不是 count()+takeWidget()：布局中可能存在非 widget 项
     //（例如调用方通过 layout()->addItem() 加入的 spacer），此时 count() 永远
     // 大于 0，而 widgets() 取不到任何控件，循环会卡死。
-    QLayoutItem *item = nullptr;
-    while ((item = m_gridLayout->takeAt(0)) != nullptr) {
-        QWidget *widget = item->widget();
+    // takeAt 会在返回前同步发出 widgetRemoved，槽函数可能就地销毁控件：摘除前
+    // 先挂 QPointer，控件已销毁时只回收布局项，不再 detachWidget()/deleteLater()。
+    while (m_gridLayout->count() > 0) {
+        QLayoutItem *existing = m_gridLayout->itemAt(0);
+        QPointer<QWidget> widgetGuard = existing ? existing->widget() : nullptr;
+        QLayoutItem *item = m_gridLayout->takeAt(0);
+        if (!item) {
+            // 控件在通知中被销毁且布局项不可回收：继续清理剩余项。
+            continue;
+        }
+        QWidget *widget = widgetGuard.data();
         delete item;
         if (!widget) {
             continue;
@@ -1410,7 +1418,9 @@ bool DragGridWidget::resetDragStateForCancel()
     m_gridLayout->setIgnoredWidget(nullptr);
     m_gridLayout->setPlaceholderIndex(-1);
 
-    QWidget *draggedWidget = m_draggedWidget;
+    // cleanupDragUi() 会同步隐藏占位符并派发事件，处理器可能在期间销毁被拖
+    // 卡片；用 QPointer 跨越清理过程，销毁后不再 show()/setFocus()。
+    QPointer<QWidget> draggedWidget = m_draggedWidget;
 
     cleanupDragUi();
 

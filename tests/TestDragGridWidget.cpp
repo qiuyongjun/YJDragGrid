@@ -75,6 +75,7 @@ private slots:
     void spaceOnCardButton_startsDragInsteadOfClick();
     void placeholder_isVisibleWithoutStyleSheet();
     void clear_withSpacerItemCompletes();
+    void clear_widgetRemovedSlotDeletesCard_doesNotCrash();
     void layout_isQObjectCastable();
     void takeWidget_skipsNonWidgetItems();
     void widgetCount_ignoresNonWidgetItems();
@@ -94,6 +95,7 @@ private slots:
     void layoutDirectTakeAt_draggedCard_cancelsDrag();
     void crossGridTransfer_cancelsSourceDragAndWiresTarget();
     void crossGridTransfer_cancelSlotDeletesCard_doesNotCrash();
+    void cancelDrag_placeholderHideSlotDeletesCard_doesNotCrash();
     void crossGridTransfer_thenReAddSameCard_keepsWiring();
     void hideDuringDrag_cancelsDrag();
     void hideAfterPress_doesNotStartDragOnMove();
@@ -1455,6 +1457,30 @@ void TestDragGridWidget::clear_withSpacerItemCompletes()
     grid.clear();
     QCOMPARE(grid.count(), 0);
     QVERIFY(grid.widgets().isEmpty());
+}
+
+void TestDragGridWidget::clear_widgetRemovedSlotDeletesCard_doesNotCrash()
+{
+    // 回归测试：clear() 的 takeAt 会同步发出 widgetRemoved，槽函数若就地
+    // 销毁卡片，收尾不得再用悬垂指针调用 detachWidget()。
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    grid.addWidget(first);
+    grid.addWidget(second);
+
+    QPointer<QWidget> firstGuard(first);
+    QPointer<QWidget> secondGuard(second);
+    auto *layout = qobject_cast<YJDragGrid::DragGridLayout *>(grid.layout());
+    QVERIFY(layout);
+    connect(layout, &YJDragGrid::DragGridLayout::widgetRemoved, this,
+            [](QWidget *widget) { delete widget; });
+
+    grid.clear();
+
+    QVERIFY(!firstGuard);
+    QVERIFY(!secondGuard);
+    QCOMPARE(grid.widgetCount(), 0);
 }
 
 void TestDragGridWidget::layout_isQObjectCastable()
@@ -2940,6 +2966,38 @@ void TestDragGridWidget::crossGridTransfer_cancelSlotDeletesCard_doesNotCrash()
     QVERIFY(!card);
     QCOMPARE(target.widgetCount(), 0);
     QCOMPARE(source.widgetCount(), 1);
+}
+
+void TestDragGridWidget::cancelDrag_placeholderHideSlotDeletesCard_doesNotCrash()
+{
+    // 回归测试：cleanupDragUi() 同步隐藏占位符并派发 Hide 事件，处理器可能在
+    // 此时销毁被拖卡片；取消收尾不得再对已释放卡片 show()/setFocus()。
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    prepareGrid(&grid, first, second);
+    grid.setDragEnabled(true);
+
+    beginMouseDrag(&grid, first->geometry().center(), second->geometry().center());
+    QVERIFY(grid.isDragging());
+
+    auto *placeholder = grid.findChild<QFrame *>(QStringLiteral("GridPlaceholder"));
+    QVERIFY(placeholder);
+    QVERIFY(placeholder->isVisible());
+
+    QPointer<QWidget> card(first);
+    OneShotEventHook hideHook(QEvent::Hide);
+    hideHook.callback = [&card]() { delete card.data(); };
+    placeholder->installEventFilter(&hideHook);
+
+    // 关闭拖拽走公开路径同步取消。
+    grid.setDragEnabled(false);
+    QCoreApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+    QVERIFY(!grid.isDragging());
+    QVERIFY(!card);
+    QCOMPARE(grid.widgetCount(), 1);
 }
 
 void TestDragGridWidget::crossGridTransfer_thenReAddSameCard_keepsWiring()

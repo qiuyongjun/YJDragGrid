@@ -31,6 +31,7 @@ private slots:
     void targetIndexAt_compensatesIgnoredSlotWhenDraggingRightward();
     void targetIndexAt_ignoresPlaceholderWithoutIgnoredItem();
     void targetIndexAt_allowsAppendAfterLastCell();
+    void targetIndexAt_belowLastRow_appendsToEnd();
     void placeholderIndex_boundsAreRespected();
     void ignoredWidget_isSkippedInLayoutGeometry();
     void ignoredWidget_withoutPlaceholderKeepsGeometry();
@@ -41,6 +42,7 @@ private slots:
     void addItem_managesWidgetLifecycle();
     void addItem_reparentsWidgetIntoHost();
     void takeAt_emitsWidgetRemoved();
+    void takeWidget_widgetRemovedSlotDeletesWidget_returnsNull();
     void addWidgetAcrossHosts_emitsWidgetRemovedFromSource();
     void widgetAdded_coversAllInsertionPaths();
     void targetIndexAt_compensatesByCurrentPlaceholderIndex();
@@ -348,6 +350,43 @@ void TestDragGridLayout::targetIndexAt_allowsAppendAfterLastCell()
     clearLayout(layout);
 }
 
+void TestDragGridLayout::targetIndexAt_belowLastRow_appendsToEnd()
+{
+    // 回归测试：拖到最后一行的下方空白应表示"追加到末尾"。修复前 y 被
+    // clamp 进末行后仍按 x 计算落点，4 项 2 列时丢到末行下方左侧返回索引 1。
+    QWidget container;
+    auto *layout = new DragGridLayout(&container);
+    layout->setColumnCount(2);
+    layout->setMinimumCellSize(QSize(100, 100));
+    layout->setSpacing(0);
+    layout->setContentsMargins(0, 0, 0, 0);
+    container.setLayout(layout);
+    container.setGeometry(0, 0, 200, 300);
+
+    auto *w1 = createLayoutItem();
+    auto *w2 = createLayoutItem();
+    auto *w3 = createLayoutItem();
+    auto *w4 = createLayoutItem();
+    layout->addWidget(w1);
+    layout->addWidget(w2);
+    layout->addWidget(w3);
+    layout->addWidget(w4);
+    layout->activate();
+
+    // 单元格高 100：两行结束后 y >= 200 即为末行下方空白。
+    QCOMPARE(layout->targetIndexAt(QPoint(30, 250)), 3);
+
+    // 拖拽中（首项被忽略且占位槽在 0）追加落点仍为末位。
+    layout->setIgnoredWidget(w1);
+    layout->setPlaceholderIndex(0);
+    layout->activate();
+    QCOMPARE(layout->targetIndexAt(QPoint(30, 250)), 3);
+
+    layout->setIgnoredWidget(nullptr);
+    layout->setPlaceholderIndex(-1);
+    clearLayout(layout);
+}
+
 void TestDragGridLayout::placeholderIndex_boundsAreRespected()
 {
     DragGridLayout layout;
@@ -643,6 +682,21 @@ void TestDragGridLayout::takeAt_emitsWidgetRemoved()
     delete spacerItem;
 
     clearLayout(layout);
+}
+
+void TestDragGridLayout::takeWidget_widgetRemovedSlotDeletesWidget_returnsNull()
+{
+    // 回归测试：widgetRemoved 槽函数就地销毁控件后，takeWidget 不得把布局项里
+    // 的悬垂控件指针交回调用方——调用方随后 hide()/setParent() 会访问已释放对象。
+    DragGridLayout layout;
+    auto *card = createLayoutItem();
+    layout.addWidget(card);
+
+    QObject::connect(&layout, &DragGridLayout::widgetRemoved, &layout,
+                     [card](QWidget *) { delete card; });
+
+    QCOMPARE(layout.takeWidget(0), nullptr);
+    QCOMPARE(layout.count(), 0);
 }
 
 void TestDragGridLayout::addWidgetAcrossHosts_emitsWidgetRemovedFromSource()
