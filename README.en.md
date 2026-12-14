@@ -88,7 +88,7 @@ Build and run your app. If you can drag a card, press `Space` with a card focuse
 ## Next
 
 - [Usage guide](docs/guide.en.md): drag handles, keyboard, appearance, full API, build and installation
-- [API contract](docs/api.md): signal order, lifetime and edge cases
+- [API contract](docs/api.md) covers signal order, lifetime and edge cases. See the [Chinese version](docs/api.zh.md) too.
 - [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 MIT License · Author [@qiuyongjun](https://github.com/qiuyongjun)

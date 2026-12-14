@@ -88,7 +88,7 @@ connect(grid, &YJDragGrid::DragGridWidget::orderUpdated, this,
 ## 下一步
 
 - [使用指南](docs/guide.md)：拖拽手柄、键盘操作、外观定制、完整 API、构建与安装
-- [API 行为契约](docs/api.md)：信号顺序、生命周期与边界条件
+- [中文 API 行为契约](docs/api.zh.md) 与 [英文版](docs/api.md)，说明信号顺序、生命周期和边界条件。
 - [更新日志](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md)
 
 MIT 许可证 · 作者 [@qiuyongjun](https://github.com/qiuyongjun)
