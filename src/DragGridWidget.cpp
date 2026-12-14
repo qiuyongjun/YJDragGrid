@@ -280,6 +280,17 @@ void DragGridWidget::handleWidgetDestroyed(QObject *obj)
         return;
     }
 
+    // 按下目标被销毁时状态机必须回到空闲，但"谁被销毁了"不能只靠下一行的
+    // QPointer 比较：destroyed() 的发射点因对象类型而异——Qt 6 的 QWidget 在
+    // ~QWidget 里自行发出（此时弱引用仍有效），普通 QObject 才在 ~QObject 里
+    // 发出、且已在清空弱引用之后。把状态收敛绑死在这条内部时序上，一旦发射点
+    // 或清理顺序变化，Pressed 就会滞留到下一次鼠标事件（Space 只在 Idle 生效，
+    // 这段时间键盘拖拽按不动）。状态为 Pressed 而按下目标已为空，只可能是
+    // 它被销毁了：QPointer 跟踪任何 QObject，这里直接复位状态机。
+    if (m_dragState == DragState::Pressed && !m_pressWidget) {
+        m_dragState = DragState::Idle;
+    }
+
     if (m_dragState == DragState::Idle) {
         // 布局侧回调已先摘除布局项；此处补齐容器侧的空状态刷新。
         updateEmptyState();

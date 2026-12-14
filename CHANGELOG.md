@@ -5,6 +5,15 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/spec/v2.0.0.html)。
 
+## [Unreleased]
+
+### Fixed
+
+- `DragGridLayout::moveItem()` 对越界的目标索引静默收敛：`to` 超出 `0..count()-1` 时被 `qBound` 钳到首位或末位并照常执行移动，调用方的索引 bug 变成一次"移到开头/结尾"的看似成功操作，与头文件约定的"索引无效返回 `false`"不符。现在 `from` 与 `to` 都必须是现存索引，任一越界直接返回 `false` 且不改动顺序（与 `DragGridWidget::moveWidget()` 同一口径）。`targetIndexAt()` 等内部调用方本就返回有效索引，行为不变。
+- 非控件布局项从不收到分配的几何：`setGeometry()` 只处理 `QWidget`，spacer 的矩形永远为空。`QSpacerItem` 恰好不绘制而掩盖了缺陷，依赖 `setGeometry()` 回调定位内容的宿主自定义项则会一直停在无效矩形上。现在控件走原有几何过渡，非控件项按 `QLayoutItem` 契约直接调用 `setGeometry()`。
+- 嵌套布局在 `addItem()` 中被静默接受却从不排布：子布局永远收不到 `setGeometry()`，其子控件停在默认位置；这些控件也进不了 `widgets()`，空状态、按键过滤、摘除与 `clear()` 都管不到，形成半托管。现在明确不支持并拒绝：打印警告后连同布局项一起释放（所有权按约定已转移），控件项与 spacer 的行为不变。
+- 按下状态的收敛不再依赖 `destroyed()` 的发射时序：销毁处理靠 `QPointer` 与按下目标比较，而 `destroyed()` 的发射点因对象类型而异——Qt 6 的 `QWidget` 在 `~QWidget` 中自行发出（此时弱引用仍有效），普通 `QObject` 才在 `~QObject` 中、且在清空弱引用之后发出。当前 Qt 上控件路径恰好匹配成功，一旦发射点或清理顺序变化，`Pressed` 会滞留到下一次鼠标事件，这段时间按 `Space` 拾取不到卡片。现在状态为 `Pressed` 而按下目标已为空时直接复位为空闲。
+
 ## [1.0.0] - 2026-12-08
 
 **1.0 is a breaking release.** The deprecated `<DragGridWidget.h>` / `<DragGridLayout.h>` include paths, the `DragGrid` target alias, the `YJDRAGGRID_BUILD_DEMO` build option and the `compactWhenSparseEnabled` alias are removed. Migration steps: [docs/migration-0.x-to-1.0.md](https://github.com/qiuyongjun/YJDragGrid/blob/master/docs/migration-0.x-to-1.0.md).

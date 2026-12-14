@@ -1,5 +1,6 @@
 #include <YJDragGrid/DragGridLayout.h>
 
+#include <QDebug>
 #include <QEvent>
 #include <QLayoutItem>
 #include <QMargins>
@@ -85,6 +86,19 @@ bool DragGridLayout::eventFilter(QObject *watched, QEvent *event)
 void DragGridLayout::addItem(QLayoutItem *item)
 {
     if (!item) {
+        return;
+    }
+
+    // 契约：一个槽位承载一个控件或一个 spacer 类非控件项。嵌套布局不受支持。
+    // 布局能把单元格矩形转交给子布局的 setGeometry()，但子布局里的控件不在
+    // widgets()/count() 的控件视图里：空状态、按键过滤器、destroyed 接线与
+    // clear() 都管不到它们，等于半托管——卡片看得见、拖不动、移除后仍留在宿主
+    // 上。与其半支持，不如明确拒绝；所有权按约定已转移，这里连同项一起释放，
+    // 避免调用方无从得知的泄漏。
+    if (item->layout()) {
+        qWarning("YJDragGrid::DragGridLayout::addItem: nested layouts are not supported; "
+                 "the layout item was deleted");
+        delete item;
         return;
     }
 
@@ -270,7 +284,7 @@ void DragGridLayout::setGeometry(const QRect &rect)
                                            cell);
         }
 
-        setWidgetGeometryAnimated(widget, itemRect);
+        setItemGeometry(item, itemRect);
     }
 }
 
@@ -444,17 +458,19 @@ QWidget *DragGridLayout::takeWidget(int index)
 
 bool DragGridLayout::moveItem(int from, int to)
 {
-    if (from < 0 || from >= m_items.size()) {
+    // 两个参数都必须是现存索引。把越界的 to 收敛到首位或末位等于替调用方
+    // 执行一次"移到开头/结尾"：调用方的索引 bug 被掩盖成一次看似成功的重排，
+    // 而接口约定是索引无效即拒绝。与 DragGridWidget::moveWidget() 同一口径。
+    if (from < 0 || from >= m_items.size() || to < 0 || to >= m_items.size()) {
         return false;
     }
 
-    const int targetIndex = qBound(0, to, m_items.size() - 1);
-    if (from == targetIndex) {
+    if (from == to) {
         return false;
     }
 
     Item item = m_items.takeAt(from);
-    m_items.insert(targetIndex, item);
+    m_items.insert(to, item);
     invalidate();
     return true;
 }
@@ -667,6 +683,23 @@ QRect DragGridLayout::cellRect(int index, const QRect &contentRect, int columns,
 
     const int y = contentRect.y() + row * (cellSize.height() + layoutSpacing);
     return QRect(x, y, rowCellWidth, cellSize.height());
+}
+
+void DragGridLayout::setItemGeometry(QLayoutItem *item, const QRect &target)
+{
+    if (!item) {
+        return;
+    }
+
+    if (QWidget *widget = item->widget()) {
+        setWidgetGeometryAnimated(widget, target);
+        return;
+    }
+
+    // spacer 等非控件项不需要绘制，但 setGeometry() 是 QLayoutItem 的契约：
+    // 布局负责给每个项分配矩形，宿主自定义项可能靠这次回调定位自己的内容。
+    // 此前只处理 QWidget，非控件项的矩形永远为空。
+    item->setGeometry(target);
 }
 
 void DragGridLayout::setWidgetGeometryAnimated(QWidget *widget, const QRect &target)

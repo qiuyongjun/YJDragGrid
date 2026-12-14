@@ -66,6 +66,7 @@ private slots:
     void externalDelete_duringDrag_cleansUp();
     void externalDelete_whenIdle_showsEmptyState();
     void removeWidget_betweenPressAndMove_doesNotEnterDrag();
+    void destroyPressedCard_spaceStartsKeyboardDrag();
     void destroyDuringDrag_doesNotCrash();
     void destructor_afterDirectLayoutTakeAt_doesNotCrash();
     void placeholderOpacity_updatesPulseKeyframes();
@@ -1253,6 +1254,46 @@ void TestDragGridWidget::removeWidget_betweenPressAndMove_doesNotEnterDrag()
     QCOMPARE(orderSpy.count(), 1);
 
     delete first;
+}
+
+void TestDragGridWidget::destroyPressedCard_spaceStartsKeyboardDrag()
+{
+    // 契约测试：按下目标被直接销毁后，状态机必须回到空闲——否则后续鼠标事件
+    // 虽然会顺带复位，但此刻按 Space 无法开始键盘拖拽（Space 只在 Idle 生效）。
+    // 现状：Qt 6.9 的 ~QWidget 自行发出 destroyed()，此时 QPointer 仍有效，
+    // 旧实现按指针比较恰好能收尾；但普通 QObject 是在弱引用清空之后才发出，
+    // 说明这条路径依赖 Qt 内部时序。本用例锁的是对外可观察的行为，不锁实现。
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    prepareGrid(&grid, first, second);
+    grid.setDragEnabled(true);
+    grid.activateWindow();
+    QCoreApplication::processEvents();
+
+    sendMouseToGrid(&grid, QEvent::MouseButtonPress, first->geometry().center(),
+                    Qt::LeftButton, Qt::LeftButton);
+    QCoreApplication::processEvents();
+
+    delete first; // 不经过 removeWidget()/deleteWidget() 的直接销毁
+    QCoreApplication::processEvents();
+    QCOMPARE(grid.widgets().size(), 1);
+
+    second->setFocus();
+    QCoreApplication::processEvents();
+    QCOMPARE(QApplication::focusWidget(), static_cast<QWidget *>(second));
+
+    QTest::keyClick(&grid, Qt::Key_Space);
+    QCoreApplication::processEvents();
+    QVERIFY(grid.isDragging());
+    QVERIFY(grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
+
+    QTest::keyClick(&grid, Qt::Key_Escape);
+    QCoreApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QVERIFY(!grid.isDragging());
+    QVERIFY(second->isVisible());
+    QVERIFY(!grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
 }
 
 void TestDragGridWidget::destroyDuringDrag_doesNotCrash()

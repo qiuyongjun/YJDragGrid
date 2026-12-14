@@ -26,8 +26,14 @@ public:
     explicit DragGridLayout(QWidget *parent = nullptr);
     ~DragGridLayout() override;
 
-    // 添加布局项，所有权转移给布局。控件项会像 QLayout::addWidget() 一样
-    // 经 addChildWidget() 归入布局宿主，成为宿主的子控件。
+    // 添加布局项，所有权转移给布局。支持两类项：控件项与 spacer 等非控件项。
+    // 控件项会像 QLayout::addWidget() 一样经 addChildWidget() 归入布局宿主，
+    // 成为宿主的子控件；两类项都占用一个槽位并收到分配的几何矩形（控件带
+    // 动画，非控件项直接 setGeometry()）。
+    // 嵌套布局（item->layout() 非空）不受支持：子布局里的控件进不了控件视图，
+    // 空状态、按键过滤、摘除与 clear() 都无法管理它们。addItem() 会打印警告
+    // 并丢弃该项（所有权已转移，项随调用销毁）。卡片自带的内部布局不受影响：
+    // addWidget() 包装的是卡片本身，不是它的布局。
     void addItem(QLayoutItem *item) override;
     void addWidget(QWidget *widget, Qt::Alignment alignment = {});
     void insertWidget(int index, QWidget *widget, Qt::Alignment alignment = {});
@@ -94,6 +100,8 @@ public:
     // 取出指定索引控件并释放布局项，不销毁控件。
     QWidget *takeWidget(int index);
     // 移动布局项到移动后的最终索引，索引无效或未变化时返回 false。
+    // from 与 to 都必须是现存布局项索引（0 至 count()-1）；越界的 to 不会被
+    // 收敛到首位或末位，而是直接拒绝，且不改动布局顺序。
     bool moveItem(int from, int to);
     // 返回指定视觉索引对应的单元格矩形。
     QRect cellRectForIndex(int index, const QRect &contentsRect) const;
@@ -145,6 +153,8 @@ private:
                          int columns, const QSize &cellSize, int itemCount) const;
 
     void setWidgetGeometryAnimated(QWidget *widget, const QRect &target);
+    // 把单元格矩形分配给布局项：控件走几何过渡，非控件项直接 setGeometry()。
+    void setItemGeometry(QLayoutItem *item, const QRect &target);
     void stopAnimationForWidget(QWidget *widget);
     // 控件被外部直接销毁时调用：摘除布局项并清理残留状态，不触碰控件本身。
     void removeDestroyedWidget(QWidget *widget);

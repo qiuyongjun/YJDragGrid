@@ -2,6 +2,8 @@
 
 This document describes the public behavior of `YJDragGrid::DragGridWidget` and `YJDragGrid::DragGridLayout`.
 
+For the Chinese version, see [api.zh.md](api.zh.md).
+
 ## Ownership
 
 - `addWidget()` appends a widget at the end of the layout item list; `insertWidget(index)` inserts by `widgets()` order and clamps out-of-range indices to the valid range. The widget remains a Qt child of the grid container.
@@ -89,7 +91,8 @@ A completed drag emits, in this order:
 
 - `columnCount` is clamped to at least `1`.
 - `minimumCellSize` is clamped to at least `1x1`.
-- Non-widget layout items (for example spacers added through `layout()->addItem()`) occupy a grid slot just like widgets and take part in drop-target calculation. They have no widget geometry and are not returned by `widgets()`; `count()` still includes them.
+- Non-widget layout items (for example spacers added through `layout()->addItem()`) occupy a grid slot just like widgets, take part in drop-target calculation, and receive the slot rectangle through `QLayoutItem::setGeometry()`. They are not returned by `widgets()`; `count()` still includes them.
+- Only widget items and spacer items are accepted. A nested layout (`item->layout()` is not null) is rejected with a warning and deleted, because its child widgets would bypass `widgets()`, the empty state, the key filters and `clear()`. A card's own internal layout is unaffected: `addWidget()` wraps the card, not its layout.
 - A widget that is already managed by the layout is never added twice: `addItem()` refuses the duplicate item. Both a direct `addItem()` call and `QLayout::addWidget()` run `addChildWidget()`, so a card added through either path becomes a child of the layout's host widget and is destroyed with it.
 - `equalCellSizeEnabled` expands cells to fill available row width. With it disabled, cells stay at the minimum cell width and the remaining width is left empty; cells are never shrunk below the minimum.
 - `fillIncompleteRowEnabled` lets incomplete rows distribute their remaining items across the row.
@@ -136,11 +139,11 @@ A completed drag emits, in this order:
 `DragGridLayout` is exported and installed next to the widget, for callers that need the grid geometry without the drag machinery. The contract below is the part that survives a reimplementation of the drag state machine.
 
 - Index spaces are distinct. `count()`, `itemAt()`, `takeAt()` and the layout-level `DragGridLayout::indexOf()` address every layout item, including non-widget items such as spacers; `widgets()` and `DragGridWidget::indexOf()` address widget items only. `DragGridWidget` exposes the widget index space, so callers never have to translate between the two. Do not pass a layout-level index to `widgetAt()` or `takeWidget()`, or a widget index to `takeAt()`.
-- Non-widget items occupy a slot but receive no geometry: they affect cell positions and drop-target calculation, nothing else.
+- Non-widget items occupy a slot and receive its geometry: they affect cell positions and drop-target calculation, and the layout hands them the cell rectangle through `setGeometry()` so custom items can lay their content out. Nested `QLayout` items are not supported and are rejected by `addItem()`.
 - `cellRectForIndex(index, contentsRect)` returns the cell rectangle for a layout slot index. Non-widget items such as spacers occupy slots too, so the slot order matches the layout item order; during a drag the reserved placeholder slot is included in the count.
 - `ignoredWidget` / `placeholderIndex` describe the drag-time slot reservation and are only meaningful together: while both are valid, `setGeometry()` skips the ignored widget, and `placeholderIndex` names the visual slot that reservation leaves behind. A placeholder index without an ignored widget reserves nothing; an ignored widget without a valid placeholder index does not hide anything either, because the slot count would otherwise be one short of the item count.
 - `targetIndexAt(pos)` maps a container-local position to the insertion index accepted by `moveItem()`, including the compensation for a reserved placeholder slot. It returns `-1` when the layout has no geometry to hit-test against.
-- `moveItem(from, to)` reorders layout items and reports whether the item actually moved. It does not renumber an active `placeholderIndex`, so finish a drag by calling `moveItem()` and then resetting `ignoredWidget` and `placeholderIndex`.
+- `moveItem(from, to)` reorders layout items and reports whether the item actually moved. Both indices must address an existing layout item (`0` to `count() - 1`); an out-of-range index returns `false` without touching the order instead of being clamped to the first or last slot, so a caller's indexing bug is not silently turned into a move. It does not renumber an active `placeholderIndex`, so finish a drag by calling `moveItem()` and then resetting `ignoredWidget` and `placeholderIndex`.
 - `widgetAdded(QWidget *widget)` is emitted for every widget that becomes a layout item, including widgets added through `QLayout::addWidget()` or a direct `addItem()` call. `DragGridWidget` uses it to install its `destroyed` hook and key filters, so all insertion paths behave like `addWidget()`.
 - `widgetRemoved(QWidget *widget)` is emitted for every widget layout item taken out through `takeAt()`. That includes a direct `takeAt()` call, `QLayout::removeWidget()`, and the automatic removal performed when a card is added to another layout (a cross-grid transfer). The widget is still alive and the caller still owns the layout item. It is not emitted when the widget is destroyed or when the layout itself is destroyed. `DragGridWidget` uses it to drop its key filters and `destroyed` hook, to cancel a drag whose card was taken, and to refresh the empty state, so a moved card is fully owned by its new grid. A drag cancelled this way cleans up synchronously, but emits `dragCanceled()` after the triggering call returns (see [Drag Signals](#drag-signals)).
 - Signals are driven by the widget index space: `itemMoved()` is only emitted when the moved widget's `widgets()` index actually changed, so a move that only crosses a non-widget item is silent.

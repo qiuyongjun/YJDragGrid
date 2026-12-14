@@ -1,5 +1,7 @@
+#include <QHBoxLayout>
 #include <QPointer>
 #include <QPropertyAnimation>
+#include <QRegularExpression>
 #include <QSpacerItem>
 #include <QTest>
 #include <QWidget>
@@ -27,6 +29,7 @@ private slots:
     void targetIndexAt_usesStretchedLastRowGeometry();
     void moveItem_reordersWidgets();
     void moveItem_invalidFrom_returnsFalse();
+    void moveItem_invalidTo_returnsFalse();
     void targetIndexAt_mapsPositionsReasonably();
     void targetIndexAt_compensatesIgnoredSlotWhenDraggingRightward();
     void targetIndexAt_ignoresPlaceholderWithoutIgnoredItem();
@@ -41,6 +44,9 @@ private slots:
     void externalDelete_removesItemAndKeepsLayoutUsable();
     void addItem_managesWidgetLifecycle();
     void addItem_reparentsWidgetIntoHost();
+    void addItem_rejectsNestedLayout();
+    void addWidget_cardWithInternalLayout_keepsItsLayout();
+    void nonWidgetItem_receivesCellGeometry();
     void takeAt_emitsWidgetRemoved();
     void takeWidget_widgetRemovedSlotDeletesWidget_returnsNull();
     void addWidgetAcrossHosts_emitsWidgetRemovedFromSource();
@@ -97,6 +103,26 @@ void addItems(DragGridLayout *layout, int count)
         layout->addWidget(createLayoutItem());
     }
 }
+
+// 记录 setGeometry() 的最小布局项。QSpacerItem 不保存矩形（geometry() 恒为空），
+// 无法用来观察"布局是否为非控件项分配几何"这条契约，因此自建一个可观测项。
+class RecordingLayoutItem : public QLayoutItem
+{
+public:
+    explicit RecordingLayoutItem(const QSize &hint) : m_hint(hint) {}
+
+    QSize sizeHint() const override { return m_hint; }
+    QSize minimumSize() const override { return m_hint; }
+    QSize maximumSize() const override { return QSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX); }
+    Qt::Orientations expandingDirections() const override { return {}; }
+    bool isEmpty() const override { return false; }
+    QRect geometry() const override { return m_geometry; }
+    void setGeometry(const QRect &rect) override { m_geometry = rect; }
+
+private:
+    QSize m_hint;
+    QRect m_geometry;
+};
 
 } // namespace
 
@@ -232,6 +258,35 @@ void TestDragGridLayout::moveItem_invalidFrom_returnsFalse()
     QVERIFY(!layout.moveItem(-1, 0));
     QVERIFY(!layout.moveItem(5, 0));
     QVERIFY(!layout.moveItem(0, 0)); // 相同位置
+
+    clearLayout(&layout);
+}
+
+void TestDragGridLayout::moveItem_invalidTo_returnsFalse()
+{
+    // 回归测试：越界的 to 曾被 qBound 收敛到首位/末位并照常执行移动，调用方的
+    // 越界索引被静默解释成"移到末尾"。接口约定是索引无效即返回 false，且不改动
+    // 任何顺序（与 DragGridWidget::moveWidget() 同一口径）。
+    DragGridLayout layout;
+    auto *w1 = new QWidget;
+    auto *w2 = new QWidget;
+    auto *w3 = new QWidget;
+    layout.addWidget(w1);
+    layout.addWidget(w2);
+    layout.addWidget(w3);
+
+    QVERIFY(!layout.moveItem(0, 3));   // 末尾之后
+    QVERIFY(!layout.moveItem(0, -1));  // 首位之前
+    QVERIFY(!layout.moveItem(2, 99));  // 远离有效范围的越界
+    QCOMPARE(layout.indexOf(w1), 0);
+    QCOMPARE(layout.indexOf(w2), 1);
+    QCOMPARE(layout.indexOf(w3), 2);
+
+    // 边界内的索引仍然有效：收紧校验不得把合法移动一起拒掉。
+    QVERIFY(layout.moveItem(0, 2));
+    QCOMPARE(layout.indexOf(w1), 2);
+    QVERIFY(layout.moveItem(2, 0));
+    QCOMPARE(layout.indexOf(w1), 0);
 
     clearLayout(&layout);
 }
@@ -648,6 +703,106 @@ void TestDragGridLayout::addItem_reparentsWidgetIntoHost()
     QCOMPARE(layout->count(), 0);
     QCOMPARE(layout->indexOf(card), -1);
 
+    clearLayout(layout);
+}
+
+void TestDragGridLayout::addItem_rejectsNestedLayout()
+{
+    // 契约测试：槽位只承载控件与 spacer 类非控件项，嵌套布局必须被明确拒绝。
+    // 修复前 addItem() 静默接受 QHBoxLayout：子布局从不收到 setGeometry()，
+    // 里面的控件停在默认位置；它们也进不了 widgets()，空状态、按键过滤、
+    // 摘除与 clear() 全都管不到，等于半托管。拒绝时连同项一起释放：所有权
+    // 按约定已转移，不能留一个调用方无从得知的泄漏。
+    QWidget container;
+    auto *layout = new DragGridLayout(&container);
+    layout->setColumnCount(2);
+    layout->setMinimumCellSize(QSize(100, 100));
+    layout->setSpacing(0);
+    layout->setContentsMargins(0, 0, 0, 0);
+    container.setLayout(layout);
+    container.setGeometry(0, 0, 200, 100);
+
+    auto *nested = new QHBoxLayout;
+    QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("nested layouts")));
+    layout->addItem(nested);
+
+    QCOMPARE(layout->count(), 0);
+    QVERIFY(!layout->itemAt(0));
+
+    // 拒绝之后布局仍可正常工作。
+    auto *card = createLayoutItem();
+    layout->addWidget(card);
+    layout->activate();
+    QCOMPARE(layout->count(), 1);
+    QCOMPARE(card->geometry(), QRect(0, 0, 100, 100));
+
+    clearLayout(layout);
+}
+
+void TestDragGridLayout::addWidget_cardWithInternalLayout_keepsItsLayout()
+{
+    // 契约：被拒绝的是"作为布局项传入的嵌套布局"，不是卡片自带的内部布局。
+    // addWidget() 包装的是卡片本身（QWidgetItem），卡片内部的布局照常工作。
+    QWidget container;
+    auto *layout = new DragGridLayout(&container);
+    layout->setColumnCount(2);
+    layout->setMinimumCellSize(QSize(100, 100));
+    layout->setSpacing(0);
+    layout->setContentsMargins(0, 0, 0, 0);
+    container.setLayout(layout);
+    container.setGeometry(0, 0, 200, 100);
+
+    auto *card = new QWidget;
+    auto *inner = new QVBoxLayout(card);
+    inner->setContentsMargins(0, 0, 0, 0);
+    auto *content = new QWidget;
+    content->setMinimumSize(10, 10);
+    inner->addWidget(content);
+
+    layout->addWidget(card);
+    layout->activate();
+
+    QCOMPARE(layout->count(), 1);
+    QCOMPARE(card->geometry(), QRect(0, 0, 100, 100));
+    // 卡片内部布局仍归属卡片：布局层拒绝的是"作为布局项传入"的嵌套布局。
+    // 内部布局的几何由卡片自己驱动（未显示的控件不会激活内部布局），这里不越界断言。
+    QCOMPARE(card->layout(), static_cast<QLayout *>(inner));
+    QCOMPARE(content->parentWidget(), card);
+
+    clearLayout(layout);
+}
+
+void TestDragGridLayout::nonWidgetItem_receivesCellGeometry()
+{
+    // 回归测试：布局只给 QWidget 设置几何，spacer 等非控件项的矩形永远为空。
+    // QSpacerItem 恰好不画任何东西，掩盖了缺陷；依赖 setGeometry() 回调定位
+    // 内容的宿主自定义项则会一直停在无效矩形上。
+    QWidget container;
+    auto *layout = new DragGridLayout(&container);
+    layout->setColumnCount(2);
+    layout->setMinimumCellSize(QSize(100, 100));
+    layout->setSpacing(0);
+    layout->setContentsMargins(0, 0, 0, 0);
+    container.setLayout(layout);
+    container.setGeometry(0, 0, 200, 100);
+
+    auto *card = createLayoutItem();
+    auto *recorder = new RecordingLayoutItem(QSize(10, 10));
+    layout->addWidget(card);
+    layout->addItem(recorder);
+    layout->activate();
+
+    QCOMPARE(recorder->geometry(), QRect(100, 0, 100, 100));
+    QCOMPARE(card->geometry(), QRect(0, 0, 100, 100));
+
+    // 拖拽时槽位序列含非控件项，几何随之重排：非控件项仍要收到矩形。
+    layout->setIgnoredWidget(card);
+    layout->setPlaceholderIndex(0);
+    layout->activate();
+    QCOMPARE(recorder->geometry(), QRect(100, 0, 100, 100));
+
+    layout->setIgnoredWidget(nullptr);
+    layout->setPlaceholderIndex(-1);
     clearLayout(layout);
 }
 
