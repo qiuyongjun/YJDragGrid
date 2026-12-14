@@ -135,6 +135,7 @@ set_target_properties(YJDragGrid PROPERTIES
 
 if(YJDRAGGRID_BUILD_EXAMPLES)
     add_subdirectory(examples/basic)
+    add_subdirectory(examples/quickstart)
 endif()
 
 if(YJDRAGGRID_BUILD_TESTS)

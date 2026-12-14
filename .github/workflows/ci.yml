@@ -200,8 +200,8 @@ jobs:
           QT_PLUGIN_PATH: ${{ runner.tool_cache }}/Qt/5.15.2/gcc_64/plugins
         run: ./build/dualqt/YJDragGridSubdirectoryConsumer
 
-  # 示例程序不属于库的构建产物，但它是 dragHandle / QScrollArea 唯一的集成样例。
-  # 单独跑一个 job，避免示例随 API 演进而无人编译。
+      # 示例程序不属于库的构建产物。这个 job 编译基础演示与 README 链接的
+      # 完整 quickstart，避免集成示例随 API 演进而失效。
   examples:
     runs-on: ubuntu-latest
     steps:
@@ -218,7 +218,7 @@ jobs:
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DYJDRAGGRID_BUILD_EXAMPLES=ON -DYJDRAGGRID_BUILD_TESTS=OFF
 
       - name: Build examples
-        run: cmake --build build --config Release
+        run: cmake --build build --config Release --target YJDragGridDemo YJDragGridQuickStart
 
   # 共享库构建走的是 YJDRAGGRID_EXPORT/IMPORT 的另一条编译分支，静态库任务永远
   # 碰不到。这里同时跑单元测试与"安装后消费"冒烟，跨 DLL 边界才算真的验过。
