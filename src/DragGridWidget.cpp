@@ -15,7 +15,6 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLayoutItem>
-#include <QMargins>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPalette>
@@ -668,9 +667,7 @@ void DragGridWidget::setScrollTimerInterval(int ms)
         return;
     }
     m_scrollTimerInterval = clamped;
-    if (m_scrollTimer) {
-        m_scrollTimer->setInterval(m_scrollTimerInterval);
-    }
+    m_scrollTimer->setInterval(m_scrollTimerInterval);
     emit scrollTimerIntervalChanged(m_scrollTimerInterval);
 }
 
@@ -686,9 +683,7 @@ void DragGridWidget::setAnimationDuration(int ms)
         return;
     }
     m_animationDuration = clamped;
-    if (m_gridLayout) {
-        m_gridLayout->setAnimationDuration(m_animationDuration);
-    }
+    m_gridLayout->setAnimationDuration(m_animationDuration);
     emit animationDurationChanged(m_animationDuration);
 }
 
@@ -735,19 +730,15 @@ void DragGridWidget::setPlaceholderOpacity(qreal opacity)
     }
     m_placeholderOpacity = clamped;
 
-    if (m_placeholderWidget) {
-        auto *opacityEffect = qobject_cast<QGraphicsOpacityEffect *>(m_placeholderWidget->graphicsEffect());
-        if (opacityEffect) {
-            opacityEffect->setOpacity(m_placeholderOpacity);
-        }
-
-        // 脉冲关键帧在构造时按初始透明度固定，改透明度必须同步，否则脉冲仍在旧区间振荡。
-        if (m_placeholderPulseAnimation) {
-            m_placeholderPulseAnimation->setStartValue(qMax(0.0, m_placeholderOpacity * 0.6));
-            m_placeholderPulseAnimation->setKeyValueAt(0.5, qMin(1.0, m_placeholderOpacity * 1.4));
-            m_placeholderPulseAnimation->setEndValue(qMax(0.0, m_placeholderOpacity * 0.6));
-        }
+    auto *opacityEffect = qobject_cast<QGraphicsOpacityEffect *>(m_placeholderWidget->graphicsEffect());
+    if (opacityEffect) {
+        opacityEffect->setOpacity(m_placeholderOpacity);
     }
+
+    // 脉冲关键帧在构造时按初始透明度固定，改透明度必须同步，否则脉冲仍在旧区间振荡。
+    m_placeholderPulseAnimation->setStartValue(qMax(0.0, m_placeholderOpacity * 0.6));
+    m_placeholderPulseAnimation->setKeyValueAt(0.5, qMin(1.0, m_placeholderOpacity * 1.4));
+    m_placeholderPulseAnimation->setEndValue(qMax(0.0, m_placeholderOpacity * 0.6));
 
     emit placeholderOpacityChanged(m_placeholderOpacity);
 }
@@ -765,21 +756,19 @@ void DragGridWidget::setPlaceholderPulseDuration(int ms)
     }
     m_placeholderPulseDuration = clamped;
 
-    if (m_placeholderPulseAnimation) {
-        if (m_placeholderPulseDuration <= 0) {
-            // 0 时长表示关闭脉冲；停止后恢复基础透明度，避免停在中间帧。
-            m_placeholderPulseAnimation->stop();
-            auto *opacityEffect = qobject_cast<QGraphicsOpacityEffect *>(m_placeholderWidget->graphicsEffect());
-            if (opacityEffect) {
-                opacityEffect->setOpacity(m_placeholderOpacity);
-            }
-        } else {
-            m_placeholderPulseAnimation->setDuration(m_placeholderPulseDuration);
-            // 拖拽中从 0 改回正值时动画已停止，需要立即恢复，而不是等下一次拖拽。
-            if (m_dragState == DragState::Dragging && m_placeholderWidget->isVisible()
-                && m_placeholderPulseAnimation->state() != QAbstractAnimation::Running) {
-                m_placeholderPulseAnimation->start();
-            }
+    if (m_placeholderPulseDuration <= 0) {
+        // 0 时长表示关闭脉冲；停止后恢复基础透明度，避免停在中间帧。
+        m_placeholderPulseAnimation->stop();
+        auto *opacityEffect = qobject_cast<QGraphicsOpacityEffect *>(m_placeholderWidget->graphicsEffect());
+        if (opacityEffect) {
+            opacityEffect->setOpacity(m_placeholderOpacity);
+        }
+    } else {
+        m_placeholderPulseAnimation->setDuration(m_placeholderPulseDuration);
+        // 拖拽中从 0 改回正值时动画已停止，需要立即恢复，而不是等下一次拖拽。
+        if (m_dragState == DragState::Dragging && m_placeholderWidget->isVisible()
+            && m_placeholderPulseAnimation->state() != QAbstractAnimation::Running) {
+            m_placeholderPulseAnimation->start();
         }
     }
 
@@ -1247,7 +1236,7 @@ bool DragGridWidget::startDragOperation(QWidget *widget, const QPoint &offset, b
 
     // duration=0 的无限循环动画会立即完成并无限重启，占满事件循环 tick；
     // 0 时长表示"不要脉冲"，直接跳过启动。
-    if (m_placeholderPulseAnimation && m_placeholderPulseDuration > 0) {
+    if (m_placeholderPulseDuration > 0) {
         m_placeholderPulseAnimation->start();
     }
 
@@ -1406,12 +1395,10 @@ void DragGridWidget::cleanupDragUi()
     m_dragScrollArea = nullptr;
     clearDragGhost();
     m_placeholderWidget->hide();
-    if (m_placeholderPulseAnimation) {
-        m_placeholderPulseAnimation->stop();
-        auto *opacityEffect = qobject_cast<QGraphicsOpacityEffect *>(m_placeholderWidget->graphicsEffect());
-        if (opacityEffect) {
-            opacityEffect->setOpacity(m_placeholderOpacity);
-        }
+    m_placeholderPulseAnimation->stop();
+    auto *opacityEffect = qobject_cast<QGraphicsOpacityEffect *>(m_placeholderWidget->graphicsEffect());
+    if (opacityEffect) {
+        opacityEffect->setOpacity(m_placeholderOpacity);
     }
 
     if (mouseGrabber() == this) {
