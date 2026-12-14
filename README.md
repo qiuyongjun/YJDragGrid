@@ -14,6 +14,8 @@ Qt Widgets 的拖拽卡片网格：鼠标和键盘都能重排，拖拽中被删
 
 > 只想先看效果？克隆后执行 `cd YJDragGrid && cmake --preset debug && cmake --build --preset debug`，运行 `build/debug/examples/basic/YJDragGridDemo`（需要 CMake 3.21+ 并设置 `QTDIR`）。
 
+完整可运行的最小接入示例见 [`examples/quickstart/main.cpp`](examples/quickstart/main.cpp)，CI 会持续编译它。
+
 ## 快速开始
 
 需要 Qt 5.15+ / Qt 6.x、CMake 3.16+、C++17。按下面五步接进现有工程；示例基于最新发布 `v1.0.1`。

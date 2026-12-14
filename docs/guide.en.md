@@ -1,6 +1,8 @@
 # YJDragGrid Usage Guide
 
-Advanced usage, the full API list, build and installation options that no longer live in the README. For drag behavior details (signal order, lifetime, edge cases) see the [API contract](api.md).
+Advanced usage, the full API list, build and installation options that no longer live in the README. For drag behavior details (signal order, lifetime, edge cases), see the [API contract](api.md) or the [Chinese version](api.zh.md).
+
+For a complete runnable integration example, see [`examples/quickstart/main.cpp`](../examples/quickstart/main.cpp). It is built with the examples and compiled by CI.
 
 ## Drag handles
 
@@ -95,6 +97,9 @@ cmake --preset debug        # Ninja + Debug: library, demo and tests
 cmake --build --preset debug
 ctest --preset debug
 
+# Build the complete integration example by itself
+cmake --build --preset debug --target YJDragGridQuickStart
+
 cmake --preset release      # Ninja + Release: library and tests only
 cmake --preset vs2022       # Visual Studio 2022 x64 (Windows)
 cmake --preset sanitizers   # ASan/UBSan, GCC/Clang only
@@ -108,7 +113,7 @@ cmake --build build --config Release
 ctest --test-dir build --output-on-failure -C Release
 ```
 
-A manual build puts the demo in `build/examples/basic/`, plus a `Release/` level with multi-config generators. On Windows, if the Qt DLLs are not found, add `%QTDIR%\bin` to `PATH` before running.
+The complete integration example target is `YJDragGridQuickStart`; with Ninja Debug its executable is in `build/debug/examples/quickstart/`. The basic demo is in `build/debug/examples/basic/`. Multi-config generators add a configuration directory to these paths. On Windows, if the Qt DLLs are not found, add `%QTDIR%\bin` to `PATH` before running.
 
 ## Installation and integration
 

@@ -1,6 +1,8 @@
 # YJDragGrid 使用指南
 
-README 之外的进阶用法、完整 API、构建与安装方式。拖拽行为细节（信号顺序、生命周期、边界条件）见 [API 行为契约](api.md)。
+README 之外的进阶用法、完整 API、构建与安装方式。拖拽行为细节（信号顺序、生命周期、边界条件）见[中文 API 行为契约](api.zh.md)，也可查看[英文版](api.md)。
+
+想直接运行完整的最小接入程序，可看 [`examples/quickstart/main.cpp`](../examples/quickstart/main.cpp)。该示例会随示例目标一起构建，也被 CI 编译检查。
 
 ## 拖拽手柄
 
@@ -95,6 +97,9 @@ cmake --preset debug        # Ninja + Debug，构建库、示例与测试
 cmake --build --preset debug
 ctest --preset debug
 
+# 单独构建完整接入示例
+cmake --build --preset debug --target YJDragGridQuickStart
+
 cmake --preset release      # Ninja + Release，只构建库与测试
 cmake --preset vs2022       # Visual Studio 2022 x64（Windows）
 cmake --preset sanitizers   # ASan/UBSan，仅 GCC/Clang
@@ -108,7 +113,7 @@ cmake --build build --config Release
 ctest --test-dir build --output-on-failure -C Release
 ```
 
-手工构建的示例程序位于 `build/examples/basic/`，多配置生成器下再进一层 `Release/`。Windows 上提示找不到 Qt DLL 时，把 `%QTDIR%\bin` 加入 `PATH` 后再运行。
+完整接入示例目标为 `YJDragGridQuickStart`，Ninja Debug 下程序位于 `build/debug/examples/quickstart/`。基本演示程序位于 `build/debug/examples/basic/`。多配置生成器会在路径中增加配置目录。Windows 上提示找不到 Qt DLL 时，把 `%QTDIR%\bin` 加入 `PATH` 后再运行。
 
 ## 安装与引入
 

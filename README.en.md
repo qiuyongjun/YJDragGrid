@@ -14,6 +14,8 @@ Mouse/keyboard reordering, edge auto-scroll and per-card drag handles; pure Qt W
 
 > Just want to see it? Clone the repo, then run `cd YJDragGrid && cmake --preset debug && cmake --build --preset debug` and start `build/debug/examples/basic/YJDragGridDemo` (requires CMake 3.21+ and `QTDIR`).
 
+See [`examples/quickstart/main.cpp`](examples/quickstart/main.cpp) for a complete runnable integration example. CI builds it on every example build.
+
 ## Quick Start
 
 Requires Qt 5.15+ or Qt 6.x, CMake 3.16+ and a C++17 compiler. Five steps to add a grid to an existing project; this section targets the latest release, `v1.0.1`.
