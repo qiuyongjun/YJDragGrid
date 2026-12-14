@@ -63,8 +63,8 @@ grid->setDragHandleProvider([](QWidget *card) -> QWidget * {
 - `QSize minimumCellSize() const` / `void setMinimumCellSize(const QSize &size)` — 查询或设置单元格最小尺寸。
 - `bool equalCellSizeEnabled() const` / `void setEqualCellSizeEnabled(bool enable)` — 查询或设置是否让所有单元格等宽。
 - `bool fillIncompleteRowEnabled() const` / `void setFillIncompleteRowEnabled(bool enable)` — 查询或设置不完整行是否按剩余项目数填满整行。
-- `void addWidget(QWidget *widget)` — 追加子控件；`void insertWidget(int index, QWidget *widget)` — 按 `widgets()` 顺序插入子控件，越界索引会收敛到有效范围。
-- `void removeWidget(QWidget *widget)` / `void deleteWidget(QWidget *widget)` / `QWidget *takeWidget(int index)` — 移除子控件（`takeWidget` 的索引按 `widgets()` 顺序）；控件会被隐藏并解除父子关系，重新加入前需 `show()`；`deleteWidget()` 与 `clear()` 使用 `deleteLater()`。
+- `void addWidget(QWidget *widget)` — 追加子控件；`void insertWidget(int index, QWidget *widget)` — 按 `widgets()` 顺序插入子控件，越界索引会收敛到有效范围。加入的控件会被显示（显式隐藏的卡片需在加入之后再隐藏）。
+- `void removeWidget(QWidget *widget)` / `void deleteWidget(QWidget *widget)` / `QWidget *takeWidget(int index)` — 移除子控件（`takeWidget` 的索引按 `widgets()` 顺序）；控件会被隐藏并解除父子关系，之后由调用方管理（在网格外显示需自行 `show()`，重新加入网格会自动显示）；`deleteWidget()` 与 `clear()` 使用 `deleteLater()`。
 - `void clear()` — 清空并销毁所有子控件。
 - `int count() const` / `int widgetCount() const` — 布局项数量（含 spacer 等非 widget 项，它们同样占用网格槽位）/ 受管控件数量（只数控件）；`QList<QWidget *> widgets() const` — 当前控件顺序。
 - `void orderChanged()` — 重排导致顺序变化后发出的信号（用户拖拽或成功的 `moveWidget`）。

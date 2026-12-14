@@ -4,9 +4,9 @@
 
 ## 控件所有权
 
-- `addWidget()` 将控件追加到布局末尾。`insertWidget(index)` 按 `widgets()` 顺序插入，越界索引会收敛到有效范围。控件仍由网格容器作为子控件管理。
+- `addWidget()` 将控件追加到布局末尾。`insertWidget(index)` 按 `widgets()` 顺序插入，越界索引会收敛到有效范围。控件仍由网格容器作为子控件管理。加入网格的控件会被显示：调用方此前即使显式隐藏过，入队后也会恢复可见；需要以隐藏状态存在的卡片请在加入之后再隐藏。
 - `removeWidget()` 按控件指针从网格移除控件并解除父子关系。非控件布局项不影响查找。控件会被隐藏，之后由调用方负责管理。
-- `takeWidget(index)` 按 `widgets()` 顺序移除并返回控件。返回的控件已隐藏且没有父对象，重新显示前需调用 `show()`。
+- `takeWidget(index)` 按 `widgets()` 顺序移除并返回控件。返回的控件已隐藏且没有父对象，在网格外重新显示前需调用 `show()`；重新加入网格会自动显示。
 - `deleteWidget()` 从网格移除控件，并通过 `deleteLater()` 安排销毁。
 - `clear()` 移除所有布局项，并通过 `deleteLater()` 安排销毁所有受管控件。若拖拽正在进行，会先取消拖拽。spacer 等非控件项会随布局项一起销毁。
 - `count()` 返回布局项总数，包含非控件项。`widgets()` 只返回受管控件，其顺序也是 `insertWidget()` 和 `takeWidget()` 使用的索引空间。因此存在 spacer 时，`count()` 可能大于 `widgets().size()`。空状态由 `widgets()` 决定，所以只有 spacer 的网格仍会显示空状态提示。
@@ -60,7 +60,7 @@
 一次成功落位会按以下顺序通知。
 
 1. `dragStarted(QWidget *widget)`。卡片已隐藏，占位符已放在对应槽位，键盘已被网格抓取。鼠标拖拽还会抓取鼠标。此时状态机已进入拖拽状态，因此槽函数可调用 `setDragEnabled(false)`、`moveWidget()` 或取消拖拽。
-2. `dragPlaceholderChanged(int index)`。占位符索引变化时发出，只会在拖拽过程中发出，参数是布局实际采用的有效索引。重置到 `-1` 时不发出。
+2. `dragPlaceholderChanged(int index)`。拖拽反馈（鼠标悬停或方向键）引起占位索引变化时发出，只会在拖拽过程中发出，参数是布局实际采用的有效索引。重置到 `-1` 时不发出；拖拽期间外部增删卡片导致布局自动调整占位索引（落点边界不变）时也不发出。
 3. 若顺序变化，依次发出 `itemMoved`、`orderUpdated`、`orderChanged`。
 4. `dragFinished(QWidget *widget, int from, int to)`。卡片落位后发出，索引按 `widgets()` 顺序计算。`from == to` 表示顺序没变，此时前三个顺序信号保持静默，但仍会发出 `dragFinished`。它排在顺序信号之后，业务槽函数可以先保存新顺序，再清理拖拽界面。如果顺序信号的槽函数销毁了被拖卡片，本信号仍会发出，但 `widget` 为 `nullptr`，此后不要再访问卡片。
 

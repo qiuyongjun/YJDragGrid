@@ -59,15 +59,15 @@ public:
     // 此后再也不从父级链解析。拖拽进行中调用会立即生效。
     void setScrollArea(QScrollArea *scrollArea);
 
-    // 添加控件并纳入网格布局管理。
+    // 添加控件并纳入网格布局管理；控件会被显示（此前被显式隐藏的也会恢复可见）。
     void addWidget(QWidget *widget);
-    // 按 widgets() 顺序在指定位置插入控件；越界索引会被限制到有效范围。
+    // 按 widgets() 顺序在指定位置插入控件；越界索引会被限制到有效范围。控件会被显示。
     void insertWidget(int index, QWidget *widget);
-    // 从网格移除控件，不销毁对象。
+    // 从网格移除控件，不销毁对象；控件会被隐藏并解除父子关系，之后由调用方管理。
     void removeWidget(QWidget *widget);
     // 从网格移除控件并延迟销毁。
     void deleteWidget(QWidget *widget);
-    // 按 widgets() 顺序的索引取出控件，不销毁对象。
+    // 按 widgets() 顺序的索引取出控件，不销毁对象；返回的控件已被隐藏且没有父对象。
     QWidget *takeWidget(int index);
     // 清空并销毁所有控件。
     void clear();
@@ -206,7 +206,8 @@ signals:
     // 拖拽开始：卡片已隐藏、占位符已就位、键盘已抓取（鼠标拖拽时鼠标也已抓取）。
     // 状态机此刻已是 Dragging，槽函数里可以安全调用 setDragEnabled(false)。
     void dragStarted(QWidget *widget);
-    // 拖拽进行中落点变化，参数为新的占位索引。结束与取消不单独发 -1，
+    // 拖拽进行中落点变化，参数为新的占位索引。只由拖拽反馈（鼠标悬停、方向键）
+    // 触发；外部增删导致布局自动调整占位索引时不会发出。结束与取消不单独发 -1，
     // 用 dragFinished / dragCanceled 收尾即可。
     void dragPlaceholderChanged(int index);
     // 拖拽被取消：Escape、setDragEnabled(false)、通过 removeWidget()/deleteWidget()/

@@ -5,6 +5,12 @@
 格式参考 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/spec/v2.0.0.html)。
 
+## [Unreleased]
+
+### Fixed
+
+- 键盘拖拽中其他卡片被外部直接销毁（`delete`）后，拖拽镜像不会与占位符一起刷新：外部销毁路径只重画占位符并跳过镜像重定位与视口跟随，而通过 `removeWidget()` / `takeWidget()` 移除时两者都会对齐。镜像会停在删除前的坐标，直到下一次方向键才纠正。现在拖拽中的外部销毁与 API 移除共用同一刷新入口 `refreshPlaceholderAfterLayoutChange()`，镜像与视口跟随都按新槽位更新。
+
 ## [1.0.1] - 2026-12-14
 
 ### Fixed

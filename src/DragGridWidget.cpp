@@ -302,11 +302,16 @@ void DragGridWidget::handleWidgetDestroyed(QObject *obj)
         && obj != static_cast<QObject *>(m_pressWidget.data())) {
         // 拖拽/按压目标之外的其他受管控件被外部销毁：布局侧已摘除布局项，
         // 这里补齐空状态、几何与占位符刷新即可，不终止进行中的拖拽。
-        // 占位符几何不刷新会一直画在删除前的旧矩形，直到下一次鼠标移动。
+        // 拖拽中与 API 移除路径共用同一刷新入口：占位符几何、键盘镜像与
+        // 视口跟随都要按新槽位更新，只重画占位符会把镜像留在删除前的坐标。
         updateEmptyState();
         updateGeometry();
-        m_gridLayout->activate();
-        updatePlaceholder();
+        if (m_dragState == DragState::Dragging) {
+            refreshPlaceholderAfterLayoutChange();
+        } else {
+            m_gridLayout->activate();
+            updatePlaceholder();
+        }
         return;
     }
 

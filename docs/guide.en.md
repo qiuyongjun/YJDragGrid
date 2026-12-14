@@ -63,8 +63,8 @@ See the [API contract](api.md) for the public behavior.
 - `QSize minimumCellSize() const` / `void setMinimumCellSize(const QSize &size)` — Query or set the minimum cell size.
 - `bool equalCellSizeEnabled() const` / `void setEqualCellSizeEnabled(bool enable)` — Query or make all cells the same width.
 - `bool fillIncompleteRowEnabled() const` / `void setFillIncompleteRowEnabled(bool enable)` — Query or fill incomplete rows by spreading their remaining items across the row.
-- `void addWidget(QWidget *widget)` — Append an item; `void insertWidget(int index, QWidget *widget)` — Insert an item by `widgets()` order, clamping out-of-range indices.
-- `void removeWidget(QWidget *widget)` / `void deleteWidget(QWidget *widget)` / `QWidget *takeWidget(int index)` — Remove items (`takeWidget` indexes by `widgets()` order). Removed widgets are hidden and unparented; call `show()` before adding one back. `deleteWidget()` and `clear()` use `deleteLater()`.
+- `void addWidget(QWidget *widget)` — Append an item; `void insertWidget(int index, QWidget *widget)` — Insert an item by `widgets()` order, clamping out-of-range indices. Added widgets are shown (hide a card after adding it if it must start hidden).
+- `void removeWidget(QWidget *widget)` / `void deleteWidget(QWidget *widget)` / `QWidget *takeWidget(int index)` — Remove items (`takeWidget` indexes by `widgets()` order). Removed widgets are hidden and unparented and are owned by the caller afterwards; call `show()` before displaying them outside the grid — re-adding to a grid shows them automatically. `deleteWidget()` and `clear()` use `deleteLater()`.
 - `void clear()` — Remove and destroy all items.
 - `int count() const` / `int widgetCount() const` / `QList<QWidget *> widgets() const` — Query current items; `count()` includes non-widget layout items, which occupy a grid slot as well, while `widgetCount()` counts managed widgets only.
 - `void orderChanged()` — Signal emitted after a reorder that changes the order (user drag or a successful `moveWidget`).

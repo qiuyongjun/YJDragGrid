@@ -54,6 +54,7 @@ private slots:
     void dragTakesKeyboardGrab_soEscapeReachesGrid();
     void keyboardDrag_ghostFollowsPlaceholder();
     void keyboardDrag_layoutChange_keepsGhostOnPlaceholder();
+    void keyboardDrag_externalDeleteRecentersGhost();
     void deleteWidget_duringDrag_removesDraggedWidget();
     void setDragEnabled_falseDuringDrag_cancelsDrag();
     void zeroAnimationDuration_reordersDirectly();
@@ -780,6 +781,47 @@ void TestDragGridWidget::keyboardDrag_layoutChange_keepsGhostOnPlaceholder()
 
     grid.setColumnCount(2);
     QCoreApplication::processEvents();
+    QCOMPARE(ghost->geometry().center(), placeholder->geometry().center());
+
+    QTest::keyClick(&grid, Qt::Key_Escape);
+    QCoreApplication::processEvents();
+    QVERIFY(!grid.isDragging());
+}
+
+void TestDragGridWidget::keyboardDrag_externalDeleteRecentersGhost()
+{
+    // 回归测试：键盘拖拽中其他卡片被外部直接销毁时，镜像必须与占位符一起
+    // 移到新槽位中心。此前外部销毁路径只重画占位符，镜像停在删除前的坐标，
+    // 直到下一次方向键才跟上；通过 removeWidget()/takeWidget() 移除则正常。
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    auto *third = createItem(QStringLiteral("third"));
+    prepareGrid(&grid, first, second, third);
+    grid.setDragEnabled(true);
+    grid.activateWindow();
+    first->setFocus();
+    QCoreApplication::processEvents();
+
+    QTest::keyClick(&grid, Qt::Key_Space);
+    QCoreApplication::processEvents();
+    QVERIFY(grid.isDragging());
+
+    auto *ghost = grid.findChild<QLabel *>(QStringLiteral("GridDragGhost"));
+    auto *placeholder = grid.findChild<QFrame *>(QStringLiteral("GridPlaceholder"));
+    QVERIFY(ghost);
+    QVERIFY(placeholder);
+
+    // 先把占位符移离起点，再销毁第二张卡片：占位槽回缩，镜像必须跟随。
+    QTest::keyClick(&grid, Qt::Key_Right);
+    QCoreApplication::processEvents();
+    QCOMPARE(ghost->geometry().center(), placeholder->geometry().center());
+
+    delete second;
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QCoreApplication::processEvents();
+
+    QVERIFY(grid.isDragging());
     QCOMPARE(ghost->geometry().center(), placeholder->geometry().center());
 
     QTest::keyClick(&grid, Qt::Key_Escape);
