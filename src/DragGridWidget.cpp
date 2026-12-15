@@ -462,7 +462,9 @@ int DragGridWidget::widgetCount() const
     int widgets = 0;
     const int items = m_gridLayout->count();
     for (int index = 0; index < items; ++index) {
-        const QLayoutItem *item = m_gridLayout->itemAt(index);
+        // QLayoutItem::widget() 在 Qt 5 是非 const 成员（Qt 6 才改成 const），
+        // 这里不能用 const 指针，否则 Qt 5 下报 discards qualifiers。
+        QLayoutItem *item = m_gridLayout->itemAt(index);
         if (item && item->widget()) {
             ++widgets;
         }
