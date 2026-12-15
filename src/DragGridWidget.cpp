@@ -273,8 +273,7 @@ void DragGridWidget::handleLayoutWidgetRemoved(QWidget *widget)
 
     // 按下的卡片被摘走：释放事件不会再到达本网格，按下态立即清回空闲。
     if (widget == m_pressWidget.data()) {
-        m_dragState = DragState::Idle;
-        m_pressWidget = nullptr;
+        resetToIdle();
     }
 
     updateEmptyState();
@@ -298,7 +297,7 @@ void DragGridWidget::handleWidgetDestroyed(QObject *obj)
     // 这段时间键盘拖拽按不动）。状态为 Pressed 而按下目标已为空，只可能是
     // 它被销毁了：QPointer 跟踪任何 QObject，这里直接复位状态机。
     if (m_dragState == DragState::Pressed && !m_pressWidget) {
-        m_dragState = DragState::Idle;
+        resetToIdle();
     }
 
     if (m_dragState == DragState::Idle) {
@@ -416,8 +415,7 @@ void DragGridWidget::clear()
     if (m_dragState == DragState::Dragging) {
         cancelDrag();
     }
-    m_dragState = DragState::Idle;
-    m_pressWidget = nullptr;
+    resetToIdle();
 
     // 用 takeAt 而不是 count()+takeWidget()：布局中可能存在非 widget 项
     //（例如调用方通过 layout()->addItem() 加入的 spacer），此时 count() 永远
@@ -459,7 +457,17 @@ int DragGridWidget::count() const
 int DragGridWidget::widgetCount() const
 {
     // 只数控件项：布局里可能有调用方加入的 spacer，count() 会把它算进去。
-    return m_gridLayout->widgets().size();
+    // 直接遍历布局项而不是 widgets()：这里只要数量，构造整张控件列表是
+    // 一次无谓的分配，批量查询时会被放大。
+    int widgets = 0;
+    const int items = m_gridLayout->count();
+    for (int index = 0; index < items; ++index) {
+        const QLayoutItem *item = m_gridLayout->itemAt(index);
+        if (item && item->widget()) {
+            ++widgets;
+        }
+    }
+    return widgets;
 }
 
 QList<QWidget *> DragGridWidget::widgets() const
@@ -513,8 +521,7 @@ bool DragGridWidget::moveWidget(int from, int to)
     if (m_dragState == DragState::Dragging) {
         cancelDrag();
     }
-    m_dragState = DragState::Idle;
-    m_pressWidget = nullptr;
+    resetToIdle();
 
     // dragCanceled() 之后按原卡片重新定位；任一卡片已被移除就放弃，
     // 否则过期索引会移动错误的控件，发出的索引信号也和实际顺序对不上。
@@ -589,8 +596,7 @@ void DragGridWidget::setDragEnabled(bool enable)
         // cancelDrag()：旧实现无条件把状态机打回 Idle，卡片却仍隐藏、
         // 占位符与镜像仍在，之后连释放都走不到落位。
         if (m_dragState == DragState::Pressed) {
-            m_dragState = DragState::Idle;
-            m_pressWidget = nullptr;
+            resetToIdle();
         }
         return;
     }
@@ -609,8 +615,7 @@ void DragGridWidget::setDragEnabled(bool enable)
     // 取消的槽函数若已开始新一轮拖拽，状态必须保留：无条件复位会让那轮
     // 拖拽失去收尾路径。
     if (m_dragState != DragState::Dragging) {
-        m_dragState = DragState::Idle;
-        m_pressWidget = nullptr;
+        resetToIdle();
     }
 
     emit dragEnabledChanged(m_dragEnable);
@@ -921,8 +926,7 @@ void DragGridWidget::mouseMoveEvent(QMouseEvent *event)
         // 释放事件可能丢失（窗口系统抢占、隐藏后重新显示等），移动事件自带
         // 的按键状态才是当前真值：左键已松开时不得按过期按下态启动拖拽。
         if (!(event->buttons() & Qt::LeftButton)) {
-            m_dragState = DragState::Idle;
-            m_pressWidget = nullptr;
+            resetToIdle();
             QWidget::mouseMoveEvent(event);
             return;
         }
@@ -931,8 +935,7 @@ void DragGridWidget::mouseMoveEvent(QMouseEvent *event)
             // 时不得进入 Dragging，否则状态机卡死：cancelDrag 会因
             // m_draggedWidget 为空而直接返回。
             if (!startDragOperation(m_pressWidget.data(), m_pressOffset)) {
-                m_dragState = DragState::Idle;
-                m_pressWidget = nullptr;
+                resetToIdle();
                 QWidget::mouseMoveEvent(event);
                 return;
             }
@@ -977,8 +980,7 @@ void DragGridWidget::mouseReleaseEvent(QMouseEvent *event)
     }
 
     if (m_dragState == DragState::Pressed) {
-        m_dragState = DragState::Idle;
-        m_pressWidget = nullptr;
+        resetToIdle();
     }
 
     QWidget::mouseReleaseEvent(event);
@@ -1035,8 +1037,7 @@ void DragGridWidget::keyPressEvent(QKeyEvent *event)
             cancelDrag();
             event->accept();
         } else if (m_dragState == DragState::Pressed) {
-            m_dragState = DragState::Idle;
-            m_pressWidget = nullptr;
+            resetToIdle();
             event->accept();
         } else {
             QWidget::keyPressEvent(event);
@@ -1118,8 +1119,7 @@ bool DragGridWidget::event(QEvent *event)
         if (m_dragState == DragState::Dragging) {
             cancelDrag();
         } else {
-            m_dragState = DragState::Idle;
-            m_pressWidget = nullptr;
+            resetToIdle();
         }
     }
 
@@ -1325,6 +1325,15 @@ void DragGridWidget::startKeyboardDrag()
     enterDraggingState(targetWidget);
 }
 
+void DragGridWidget::resetToIdle()
+{
+    // 空闲态必须连同按下目标一起清掉：Pressed 残留会让下一次移动事件按过期
+    // 按下信息启动拖拽，也让键盘拾取在错误的目标上生效。释放、取消、隐藏、
+    // 销毁与 API 移出都经由这里，避免某条分支只改了一半。
+    m_dragState = DragState::Idle;
+    m_pressWidget = nullptr;
+}
+
 void DragGridWidget::enterDraggingState(QWidget *widget)
 {
     // 先置位状态再发信号：槽函数里调用 setDragEnabled(false)、moveWidget()
@@ -1427,8 +1436,7 @@ void DragGridWidget::cleanupDragUi()
 {
     // 先回到 Idle 再归还抓取：归还抓取可能触发同步事件，处理器若读到仍在
     // Dragging 会重入 cancelDrag。
-    m_dragState = DragState::Idle;
-    m_pressWidget = nullptr;
+    resetToIdle();
     m_draggedWidget = nullptr;
     m_dragPointOffset = QPoint();
     m_dragGhostCursorOffset = QPoint();

@@ -292,6 +292,9 @@ private:
     bool isUnderDragHandle(QWidget *widget, const QWidget *handle) const;
     // 置位 Dragging 并发 dragStarted：先改状态，槽函数里看到的才是完整拖拽态。
     void enterDraggingState(QWidget *widget);
+    // 把状态机收敛回空闲并清掉按下目标：所有复位路径共用，避免某条分支
+    // 只改 m_dragState 而把 Pressed 残留到下一次事件。
+    void resetToIdle();
     // 设置占位索引，拖拽进行中变化时发 dragPlaceholderChanged。
     void applyPlaceholderIndex(int index);
 
