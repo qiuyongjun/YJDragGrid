@@ -264,7 +264,9 @@ private:
     // 取消拖拽的内部收尾（状态、占位符、镜像与抓取），不发 dragCanceled。
     // widgetRemoved 路径要在对外通知前先把状态清干净，且通知必须离开
     // Qt 的转移调用栈，因此拆成两步。
-    bool resetDragStateForCancel();
+    // restoreWidget 为 false 时不重显/不抢焦点：摘除路径发生在 Qt 的
+    // addChildWidget() 内部，卡片可能正在改父，可见性与焦点归新宿主决定。
+    bool resetDragStateForCancel(bool restoreWidget = true);
     // 把 dragCanceled 排到当前调用栈之后发出；重复调度只发一次。
     void scheduleDragCanceled();
     // 立即补发排队中的 dragCanceled（新拖拽开始前调用，保证信号顺序）。
@@ -272,8 +274,9 @@ private:
     void cleanupDragUi();
     void updatePlaceholder();
     // 拖拽中布局参数或顺序变化后重算占位符几何，并把键盘拖拽的镜像对齐到
-    // 新占位符中心，避免落点提示与镜像停在旧矩形。
-    void refreshPlaceholderAfterLayoutChange();
+    // 新占位符中心，避免落点提示与镜像停在旧矩形。scrollToPlaceholder 为 false
+    // 时不滚动视口：被动布局变化（LayoutRequest）不得抢走用户的滚动位置。
+    void refreshPlaceholderAfterLayoutChange(bool scrollToPlaceholder = true);
     void autoScroll();
     void ensurePlaceholderVisible();
 

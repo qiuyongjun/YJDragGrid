@@ -245,15 +245,26 @@ void DragGridWidget::handleLayoutWidgetRemoved(QWidget *widget)
     // 无论哪条摘除路径（宿主直接 takeAt()、QLayout::removeWidget()、跨网格
     // addWidget() 触发的自动摘除），卡片都已不属于本网格：卸载按键过滤器并
     // 断开本类的 destroyed 回调，摘除后的控件不得再被本网格截获按键或污染状态。
+    // 只断本类自己建立的连接：按接收者全断会连带移除业务层以本网格为 receiver
+    // 的 destroyed 回调。
     removeDragKeyFilters(widget);
-    disconnect(widget, &QObject::destroyed, this, nullptr);
+    disconnect(widget, &QObject::destroyed, this, &DragGridWidget::handleWidgetDestroyed);
 
     if (m_dragState == DragState::Dragging && widget == m_draggedWidget) {
         // 被拖卡片被摘走（典型是转交给另一个网格）：临时占位顺序不能提交。
         // 这里可能正处于 Qt 的 QLayout::addChildWidget() 内部，先同步做完全部
         // 内部收尾，再把 dragCanceled 排队到转移调用栈之外：槽函数若同步销毁
         // 卡片，Qt 返回后会继续访问已释放对象。
-        resetDragStateForCancel();
+        // 重显同样排到栈外：此刻卡片可能正被改父，show()/setFocus() 作用在
+        // 一半属于旧宿主的控件上；可见性与焦点应由新宿主决定，执行时再确认
+        // 卡片是否仍归本网格。
+        resetDragStateForCancel(false);
+        QPointer<QWidget> removedWidget = widget;
+        QMetaObject::invokeMethod(this, [this, removedWidget]() {
+            if (removedWidget && removedWidget->parentWidget() == this) {
+                removedWidget->show();
+            }
+        }, Qt::QueuedConnection);
         scheduleDragCanceled();
         updateEmptyState();
         updateGeometry();
@@ -392,7 +403,9 @@ void DragGridWidget::detachWidget(QWidget *widget)
     }
 
     removeDragKeyFilters(widget);
-    disconnect(widget, &QObject::destroyed, this, nullptr);
+    // 与 handleLayoutWidgetRemoved 同一口径：只断本类自己的回调，不碰业务层
+    // 以本网格为 receiver 的连接。
+    disconnect(widget, &QObject::destroyed, this, &DragGridWidget::handleWidgetDestroyed);
     widget->hide();
     widget->setParent(nullptr);
 }
@@ -582,13 +595,24 @@ void DragGridWidget::setDragEnabled(bool enable)
         return;
     }
 
+    // 先落新值再取消：cancelDrag() 同步发 dragCanceled，槽函数里可能再次
+    // 触发拾取（取消收尾已把焦点交回卡片）。标记若仍是旧值，那一轮启动会被
+    // startDragOperation() 当成合法启动，随后又被本函数尾部打回 Idle：卡片
+    // 停在被隐藏状态、占位符与镜像残留，键盘抓取也没有人再归还。
+    m_dragEnable = enable;
+
     if (!enable && m_dragState == DragState::Dragging) {
         cancelDrag();
         m_gridLayout->activate();
     }
-    m_dragState = DragState::Idle;
-    m_pressWidget = nullptr;
-    m_dragEnable = enable;
+
+    // 取消的槽函数若已开始新一轮拖拽，状态必须保留：无条件复位会让那轮
+    // 拖拽失去收尾路径。
+    if (m_dragState != DragState::Dragging) {
+        m_dragState = DragState::Idle;
+        m_pressWidget = nullptr;
+    }
+
     emit dragEnabledChanged(m_dragEnable);
 }
 
@@ -1098,6 +1122,18 @@ bool DragGridWidget::event(QEvent *event)
             m_pressWidget = nullptr;
         }
     }
+
+    // 布局项序列或布局参数变化不一定经过本类的 setter：宿主摘除 spacer、
+    // layout()->setSpacing() 等操作只让 QLayout::invalidate() 给宿主投递
+    // LayoutRequest。拖拽中必须借这个统一入口重算占位符几何与键盘镜像，
+    // 否则落点提示会停在旧矩形，直到下一次鼠标移动或方向键。
+    // 这里不滚动视口：布局被动变化不代表用户想跳到占位符所在位置。
+    if (!m_destructing && event->type() == QEvent::LayoutRequest) {
+        const bool handled = QWidget::event(event);
+        refreshPlaceholderAfterLayoutChange(false);
+        return handled;
+    }
+
     return QWidget::event(event);
 }
 
@@ -1155,7 +1191,7 @@ bool DragGridWidget::startDragOperation(QWidget *widget, const QPoint &offset, b
     flushPendingDragCanceled();
     widget = guardedWidget.data();
 
-    if (!widget) {
+    if (!widget || !isVisible()) {
         return false;
     }
 
@@ -1193,25 +1229,29 @@ bool DragGridWidget::startDragOperation(QWidget *widget, const QPoint &offset, b
     }
 
     // clearFocus() 与随后的 hide() 都会同步派发事件，业务槽函数可能在这一刻
-    // 禁用拖拽、把卡片移出网格甚至销毁它：此时尚未进入 Dragging，释放与取消
-    // 路径都兜不住底。启动必须按"卡片仍存活、仍受管、仍是本次拖拽目标、
-    // 拖拽仍启用"重新核对，任一失效都回滚，否则卡片被隐藏后没有任何路径能
-    // 恢复，或拖拽态指向已摘除对象（摘除时 destroyed 回调已断开，延迟删除
-    // 后即成为悬垂指针）。
+    // 禁用拖拽、把卡片移出网格、销毁它，甚至把整个网格隐藏掉：此时尚未进入
+    // Dragging，释放与取消路径都兜不住底。启动必须按"卡片仍存活、仍受管、
+    // 仍是本次拖拽目标、拖拽仍启用、容器仍可见"重新核对，任一失效都回滚。
+    // 容器已隐藏仍继续启动时，卡片会停在被隐藏状态、占位符与镜像残留，且
+    // 键盘抓取锁在一个不可见的控件上，用户没有任何可见的收尾入口。
+    const auto startIsStillValid = [this](QWidget *candidate) {
+        return candidate && m_dragEnable && m_draggedWidget == candidate
+                && isVisible() && indexOfWidget(candidate) >= 0;
+    };
+
     widget = guardedWidget.data();
-    originalIndex = widget ? indexOfWidget(widget) : -1;
-    if (!widget || originalIndex < 0 || !m_dragEnable || m_draggedWidget != widget) {
+    if (!startIsStillValid(widget)) {
         rollbackStart();
         return false;
     }
+    originalIndex = indexOfWidget(widget);
 
     widget->hide();
 
     // hide() 之后同样重新核对：卡片在自己的 Hide 事件里被移出是最隐蔽的一条
     // 重入路径，不复查就会带着已摘除的卡片进入 Dragging。
     widget = guardedWidget.data();
-    originalIndex = widget ? indexOfWidget(widget) : -1;
-    if (!widget || originalIndex < 0 || !m_dragEnable || m_draggedWidget != widget) {
+    if (!startIsStillValid(widget)) {
         // 卡片是本函数隐藏的：仍受管时补一次 show() 恢复原状；已被业务方移出
         // 网格的卡片保持其处理后的状态，不强行放回。
         const bool restoreVisible = widget && indexOfWidget(widget) >= 0;
@@ -1372,7 +1412,10 @@ void DragGridWidget::movePlaceholderByKey(int key)
         // 键盘拖拽没有鼠标移动事件驱动镜像：把它对齐到占位符中心，否则镜像会
         // 僵在原格不动，看起来像卡片根本没被拾取。鼠标拖拽的镜像由
         // updateDragFeedback() 跟随光标，两条路径各有一个驱动源。
-        const QRect placeholderRect = m_gridLayout->placeholderRectAt(next);
+        // 占位索引必须重新读取：dragPlaceholderChanged 的槽函数可能增删卡片，
+        // 布局会把占位索引换算到新槽位，按本次算出的 next 定位会让镜像与
+        // 占位符错开一格。
+        const QRect placeholderRect = m_gridLayout->placeholderRectAt(m_gridLayout->placeholderIndex());
         if (placeholderRect.isValid()) {
             updateDragGhostPosition(placeholderRect.center());
         }
@@ -1409,7 +1452,7 @@ void DragGridWidget::cleanupDragUi()
     }
 }
 
-bool DragGridWidget::resetDragStateForCancel()
+bool DragGridWidget::resetDragStateForCancel(bool restoreWidget)
 {
     if (m_dragState != DragState::Dragging || !m_draggedWidget) {
         return false;
@@ -1427,7 +1470,7 @@ bool DragGridWidget::resetDragStateForCancel()
 
     cleanupDragUi();
 
-    if (draggedWidget) {
+    if (draggedWidget && restoreWidget) {
         draggedWidget->show();
         draggedWidget->setFocus();
     }
@@ -1562,7 +1605,7 @@ void DragGridWidget::updatePlaceholder()
     m_placeholderWidget->lower();
 }
 
-void DragGridWidget::refreshPlaceholderAfterLayoutChange()
+void DragGridWidget::refreshPlaceholderAfterLayoutChange(bool scrollToPlaceholder)
 {
     if (m_dragState != DragState::Dragging) {
         return;
@@ -1581,7 +1624,11 @@ void DragGridWidget::refreshPlaceholderAfterLayoutChange()
         }
     }
 
-    ensurePlaceholderVisible();
+    // 被动布局变化（LayoutRequest）不得滚动视口：那等于替用户把内容拖到
+    // 占位符处，键盘拖拽刚开始就会把滚动位置从当前位置拽回卡片所在行。
+    if (scrollToPlaceholder) {
+        ensurePlaceholderVisible();
+    }
 }
 
 void DragGridWidget::createDragGhost(QWidget *source)
