@@ -157,6 +157,9 @@ private:
     void setItemGeometry(QLayoutItem *item, const QRect &target);
     void stopAnimationForWidget(QWidget *widget);
     // 控件被外部直接销毁时调用：摘除布局项并清理残留状态，不触碰控件本身。
+    // 用成员函数而不是 lambda 建立 destroyed 连接，摘除时才能只断开布局
+    // 自己这一条，不波及其他以本布局为 receiver 的连接。
+    void handleWidgetDestroyed(QObject *obj);
     void removeDestroyedWidget(QWidget *widget);
 
 private:

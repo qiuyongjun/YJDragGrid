@@ -65,6 +65,7 @@ private slots:
     void equalCellSize_disabledKeepsMinimumCellWidth();
     void repeatedLayoutWithSameTarget_keepsAnimationProgress();
     void emptyLayout_prefersEmptyStateHeight();
+    void takeAt_keepsBusinessDestroyedConnection();
 };
 
 void TestDragGridLayout::clearLayout(DragGridLayout *layout)
@@ -1433,6 +1434,28 @@ void TestDragGridLayout::widgetAdded_coversAllInsertionPaths()
     QCOMPARE(added.at(1), viaBase);
 
     clearLayout(layout);
+}
+
+void TestDragGridLayout::takeAt_keepsBusinessDestroyedConnection()
+{
+    // 回归测试：takeAt() 只应断开布局自己建立的 destroyed 回调。按接收者全断
+    // 会顺手删掉业务层以布局为 receiver 的连接，卡片销毁后业务收不到通知。
+    DragGridLayout layout;
+    auto *card = createLayoutItem();
+    layout.addWidget(card);
+
+    int businessCalls = 0;
+    QObject::connect(card, &QObject::destroyed, &layout, [&businessCalls]() {
+        ++businessCalls;
+    });
+
+    QLayoutItem *item = layout.takeAt(0);
+    QVERIFY(item);
+    delete item;
+    delete card;
+
+    QCOMPARE(businessCalls, 1);
+    QCOMPARE(layout.count(), 0);
 }
 
 QTEST_MAIN(TestDragGridLayout)

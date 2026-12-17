@@ -415,7 +415,12 @@ void DragGridWidget::clear()
     if (m_dragState == DragState::Dragging) {
         cancelDrag();
     }
-    resetToIdle();
+    // dragCanceled() 槽函数可能再次拾取（取消收尾已把焦点交回卡片）：新一轮
+    // 拖拽不能被复位打回空闲，否则隐藏卡片、占位符、镜像与键盘抓取都会失去
+    // 收尾路径。保留该状态，让下面的摘除路径经 widgetRemoved 正常取消它。
+    if (m_dragState != DragState::Dragging) {
+        resetToIdle();
+    }
 
     // 用 takeAt 而不是 count()+takeWidget()：布局中可能存在非 widget 项
     //（例如调用方通过 layout()->addItem() 加入的 spacer），此时 count() 永远
@@ -522,6 +527,12 @@ bool DragGridWidget::moveWidget(int from, int to)
     // 与拖拽落位同等对待：占位槽会跟着布局项移动，残留的占位索引会指向错误槽位。
     if (m_dragState == DragState::Dragging) {
         cancelDrag();
+    }
+    if (m_dragState == DragState::Dragging) {
+        // dragCanceled() 槽函数里开始了新一轮拖拽（取消收尾已把焦点交回卡片）：
+        // 保留这轮拖拽并放弃本次重排。既不能在活动拖拽之上移动布局项，也不能
+        // 把它复位成空闲——卡片会停在被隐藏状态，抓取与占位符无人归还。
+        return false;
     }
     resetToIdle();
 
@@ -882,9 +893,16 @@ void DragGridWidget::mousePressEvent(QMouseEvent *event)
     // 键盘拖拽进行中不得被鼠标按下覆盖状态：否则 m_draggedWidget 成为孤儿，
     // 被隐藏的卡片无人恢复，Escape/Enter 也因状态不是 Dragging 而失效。
     // 取消当前拖拽后按正常流程重新判定目标，允许用户直接用鼠标接着拖。
-    if (m_dragState != DragState::Idle) {
+    // cancelDrag() 只处理 Dragging：残留的 Pressed（释放事件丢失）也要在这里
+    // 清掉，否则按在空白处返回后，下一次带左键的移动会按过期按下信息起拖。
+    if (m_dragState == DragState::Dragging) {
         cancelDrag();
     }
+    if (m_dragState == DragState::Dragging) {
+        // dragCanceled() 槽函数里开启了新一轮拖拽：保留它，本次按下不再覆盖。
+        return;
+    }
+    resetToIdle();
 
     QWidget *hitWidget = childAt(event->pos());
     if (!hitWidget) {

@@ -123,9 +123,7 @@ void DragGridLayout::addItem(QLayoutItem *item)
         addChildWidget(widget);
         widget->installEventFilter(this);
         // 外部直接销毁受管控件时自动摘除布局项，避免布局持有悬垂指针。
-        connect(widget, &QObject::destroyed, this, [this](QObject *obj) {
-            removeDestroyedWidget(qobject_cast<QWidget *>(obj));
-        });
+        connect(widget, &QObject::destroyed, this, &DragGridLayout::handleWidgetDestroyed);
     }
 
     m_items.append(Item{item});
@@ -149,9 +147,7 @@ void DragGridLayout::insertWidget(int index, QWidget *widget, Qt::Alignment alig
     addChildWidget(widget);
     widget->installEventFilter(this);
     // 外部直接销毁受管控件时自动摘除布局项，避免布局持有悬垂指针。
-    connect(widget, &QObject::destroyed, this, [this](QObject *obj) {
-        removeDestroyedWidget(qobject_cast<QWidget *>(obj));
-    });
+    connect(widget, &QObject::destroyed, this, &DragGridLayout::handleWidgetDestroyed);
     const int insertIndex = clampedInsertIndex(index);
     const int placeholderAnchor = placeholderAnchorIndex();
 
@@ -195,8 +191,9 @@ QLayoutItem *DragGridLayout::takeAt(int index)
 
     if (removedWidget) {
         removedWidget->removeEventFilter(this);
-        // 控件已脱离布局，断开 destroyed 回调，避免移除后的销毁触发无效清理。
-        disconnect(removedWidget, &QObject::destroyed, this, nullptr);
+        // 控件已脱离布局，断开布局自己建立的 destroyed 回调；不能按接收者
+        // 全断，否则会连带移除业务层以本布局为 receiver 的连接。
+        disconnect(removedWidget, &QObject::destroyed, this, &DragGridLayout::handleWidgetDestroyed);
         stopAnimationForWidget(removedWidget);
     }
 
@@ -772,6 +769,11 @@ void DragGridLayout::stopAnimationForWidget(QWidget *widget)
         animation->stop();
         delete animation.data();
     }
+}
+
+void DragGridLayout::handleWidgetDestroyed(QObject *obj)
+{
+    removeDestroyedWidget(qobject_cast<QWidget *>(obj));
 }
 
 void DragGridLayout::removeDestroyedWidget(QWidget *widget)
