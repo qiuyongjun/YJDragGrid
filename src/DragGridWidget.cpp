@@ -903,6 +903,12 @@ void DragGridWidget::mousePressEvent(QMouseEvent *event)
         return;
     }
     resetToIdle();
+    // 取消的槽函数可能顺手禁用拖拽：本次按下不得再进入按下态，否则随后的
+    // 左键移动会带着过期按下信息进入启动流程再回滚。
+    if (!m_dragEnable) {
+        QWidget::mousePressEvent(event);
+        return;
+    }
 
     QWidget *hitWidget = childAt(event->pos());
     if (!hitWidget) {
@@ -955,7 +961,12 @@ void DragGridWidget::mouseMoveEvent(QMouseEvent *event)
             // 时不得进入 Dragging，否则状态机卡死：cancelDrag 会因
             // m_draggedWidget 为空而直接返回。
             if (!startDragOperation(m_pressWidget.data(), m_pressOffset)) {
-                resetToIdle();
+                // 启动钩子（clearFocus/hide 的同步事件）里若已重入开启新一轮
+                // 拖拽，不得把它复位成空闲：隐藏卡片、占位符、镜像与抓取都
+                // 属于那轮新拖拽。
+                if (m_dragState != DragState::Dragging) {
+                    resetToIdle();
+                }
                 QWidget::mouseMoveEvent(event);
                 return;
             }
@@ -1211,6 +1222,12 @@ bool DragGridWidget::startDragOperation(QWidget *widget, const QPoint &offset, b
     flushPendingDragCanceled();
     widget = guardedWidget.data();
 
+    // 补发的 dragCanceled() 槽函数里可能再次拾取并开启新一轮拖拽：保留它，
+    // 本次启动直接放弃，避免覆盖新拖拽的目标、镜像与占位状态。
+    if (m_dragState == DragState::Dragging) {
+        return false;
+    }
+
     if (!widget || !isVisible()) {
         return false;
     }
@@ -1281,6 +1298,11 @@ bool DragGridWidget::startDragOperation(QWidget *widget, const QPoint &offset, b
         }
         return false;
     }
+
+    // hide() 同样同步派发 Hide 事件：卡片的 Hide 处理器可能增删或重排其他
+    // 卡片，使被拖卡片的布局索引在 hide() 之后已经变化。占位符必须落在它
+    // 当前所在的槽位，否则落点错位，原地释放还会意外换序。
+    originalIndex = indexOfWidget(widget);
 
     // 键盘也必须由网格接管：clearFocus() 之后没有任何控件持有焦点，被拖卡片又
     // 被隐藏，Escape / 方向键 / Enter 会投递给窗口而不是网格。鼠标拖拽同样受影响

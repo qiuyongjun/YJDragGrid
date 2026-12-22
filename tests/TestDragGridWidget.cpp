@@ -137,6 +137,10 @@ private slots:
     void moveWidget_canceledSlotRetriesPickup_preservesNewDrag();
     void clear_canceledSlotRetriesPickup_cleansNewDrag();
     void mousePress_onEmptyAreaAfterStalePress_clearsPressedState();
+    void dragStart_hideEventRemovesEarlierCard_keepsPlaceholderSlot();
+    void dragStart_hideEventStartsAnotherDrag_mouseMovePreservesIt();
+    void keyboardDrag_pendingCancelSlotStartsNewDrag_preservesIt();
+    void mousePress_cancelSlotDisablesDrag_doesNotArmPress();
 };
 
 namespace {
@@ -3769,6 +3773,207 @@ void TestDragGridWidget::mousePress_onEmptyAreaAfterStalePress_clearsPressedStat
     QVERIFY(first->isVisible());
     QVERIFY(!QWidget::keyboardGrabber());
     QVERIFY(!grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
+}
+
+void TestDragGridWidget::dragStart_hideEventRemovesEarlierCard_keepsPlaceholderSlot()
+{
+    // 回归测试：hide() 同步派发 Hide 事件，卡片的 Hide 处理器移除排在被拖卡片
+    // 之前的卡片后，被拖卡片的布局索引已经前移。旧实现仍按 hide() 之前的索引
+    // 设置占位符，占位符落到被拖卡片原槽位的后一格，直接 Enter 落位会把顺序
+    // 错误地交换成 [third, second]。
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    auto *third = createItem(QStringLiteral("third"));
+    prepareGrid(&grid, first, second, third);
+    grid.setDragEnabled(true);
+    grid.activateWindow();
+    second->setFocus();
+    QCoreApplication::processEvents();
+    QCOMPARE(QApplication::focusWidget(), static_cast<QWidget *>(second));
+
+    OneShotEventHook hideHook(QEvent::Hide);
+    hideHook.callback = [&grid, first]() { grid.removeWidget(first); };
+    second->installEventFilter(&hideHook);
+
+    QSignalSpy orderSpy(&grid, &DragGridWidget::orderChanged);
+    QTest::keyClick(&grid, Qt::Key_Space);
+    QCoreApplication::processEvents();
+    QVERIFY(grid.isDragging());
+    QCOMPARE(objectNames(grid.widgets()), QStringList({QStringLiteral("second"),
+                                                       QStringLiteral("third")}));
+
+    // 被拖卡片此时位于 widgets() 首位，占位符必须跟着它停在第 0 槽。
+    auto *layout = qobject_cast<YJDragGrid::DragGridLayout *>(grid.layout());
+    QVERIFY(layout);
+    QCOMPARE(layout->placeholderIndex(), 0);
+
+    QTest::keyClick(&grid, Qt::Key_Return);
+    QCoreApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+    QVERIFY(!grid.isDragging());
+    QCOMPARE(orderSpy.count(), 0);
+    QCOMPARE(objectNames(grid.widgets()), QStringList({QStringLiteral("second"),
+                                                       QStringLiteral("third")}));
+    QVERIFY(second->isVisible());
+
+    // removeWidget() 已把所有权交回调用方。
+    delete first;
+}
+
+void TestDragGridWidget::dragStart_hideEventStartsAnotherDrag_mouseMovePreservesIt()
+{
+    // 回归测试：拖拽启动的 Hide 处理器重入发起另一张卡片的鼠标拖拽后，
+    // 外层 startDragOperation() 回滚返回 false；mouseMoveEvent 不能无条件
+    // resetToIdle()，否则会把内层新拖拽打回空闲，留下隐藏卡片、占位符、镜像
+    // 与无人归还的键盘抓取。键盘启动路径不重置状态，只有鼠标启动有这条缺口。
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    prepareGrid(&grid, first, second);
+    grid.setDragEnabled(true);
+    grid.activateWindow();
+    QCoreApplication::processEvents();
+
+    OneShotEventHook hideHook(QEvent::Hide);
+    hideHook.callback = [&grid, second]() {
+        const QPoint pressPos = second->geometry().center();
+        sendMouseToGrid(&grid, QEvent::MouseButtonPress, pressPos,
+                        Qt::LeftButton, Qt::LeftButton);
+        sendMouseToGrid(&grid, QEvent::MouseMove, pressPos + QPoint(40, 0),
+                        Qt::NoButton, Qt::LeftButton);
+    };
+    first->installEventFilter(&hideHook);
+
+    const QPoint pressPos = first->geometry().center();
+    sendMouseToGrid(&grid, QEvent::MouseButtonPress, pressPos,
+                    Qt::LeftButton, Qt::LeftButton);
+    sendMouseToGrid(&grid, QEvent::MouseMove, pressPos + QPoint(40, 0),
+                    Qt::NoButton, Qt::LeftButton);
+    QCoreApplication::processEvents();
+
+    // 内层拖拽（second）必须完整保留：外层卡片已恢复可见，内层卡片仍被拾起。
+    QVERIFY(grid.isDragging());
+    QVERIFY(first->isVisible());
+    QVERIFY(second->isHidden());
+    QCOMPARE(QWidget::keyboardGrabber(), static_cast<QWidget *>(&grid));
+    auto *placeholder = grid.findChild<QFrame *>(QStringLiteral("GridPlaceholder"));
+    QVERIFY(placeholder);
+    QVERIFY(placeholder->isVisible());
+
+    // 新拖拽仍可正常取消收尾。
+    QTest::keyClick(&grid, Qt::Key_Escape);
+    QCoreApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QVERIFY(!grid.isDragging());
+    QVERIFY(second->isVisible());
+    QVERIFY(!QWidget::keyboardGrabber());
+    QVERIFY(!placeholder->isVisible());
+    QVERIFY(!grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
+}
+
+void TestDragGridWidget::keyboardDrag_pendingCancelSlotStartsNewDrag_preservesIt()
+{
+    // 回归测试：跨网格转移会排队一条 dragCanceled。下一次拖拽启动前先补发它，
+    // 而该信号的槽函数可能再次拾取并真正开启新一轮拖拽。旧实现补发后继续
+    // 启动，覆盖新拖拽的 m_draggedWidget、镜像与占位符，原被拾起卡片留在隐藏
+    // 状态且永远收不到收尾。现在补发后若已处于拖拽中，本次启动直接放弃。
+    DragGridWidget source;
+    auto *mover = createItem(QStringLiteral("mover"));
+    auto *stayer = createItem(QStringLiteral("stayer"));
+    auto *third = createItem(QStringLiteral("third"));
+    prepareGrid(&source, mover, stayer, third);
+    source.setDragEnabled(true);
+
+    DragGridWidget target;
+    target.setColumnCount(1);
+    target.setMinimumCellSize(QSize(120, 120));
+    target.setAnimationDuration(0);
+    target.resize(180, 180);
+    target.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&target));
+
+    beginMouseDrag(&source, mover->geometry().center(), stayer->geometry().center());
+    QVERIFY(source.isDragging());
+
+    QSignalSpy startedSpy(&source, &DragGridWidget::dragStarted);
+    int canceledCount = 0;
+    connect(&source, &DragGridWidget::dragCanceled, this, [&]() {
+        ++canceledCount;
+        if (canceledCount == 1) {
+            third->setFocus();
+            QTest::keyClick(&source, Qt::Key_Space); // 补发取消时再次拾取
+        }
+    });
+
+    target.addWidget(mover); // 排队 dragCanceled，源网格回到空闲
+    QVERIFY(!source.isDragging());
+    QCOMPARE(canceledCount, 0);
+
+    // 不处理事件循环：让随后拾取 stayer 时由 startDragOperation() 补发取消。
+    stayer->setFocus();
+    QTest::keyClick(&source, Qt::Key_Space);
+    QCoreApplication::processEvents();
+
+    QCOMPARE(canceledCount, 1);
+    QCOMPARE(startedSpy.count(), 1); // 只有槽里拾起的 third 发出 dragStarted
+    QVERIFY(source.isDragging());
+    QVERIFY(third->isHidden());
+    QVERIFY(stayer->isVisible());
+    QCOMPARE(QWidget::keyboardGrabber(), static_cast<QWidget *>(&source));
+    auto *placeholder = source.findChild<QFrame *>(QStringLiteral("GridPlaceholder"));
+    QVERIFY(placeholder);
+    QVERIFY(placeholder->isVisible());
+
+    QTest::keyClick(&source, Qt::Key_Escape);
+    QCoreApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QVERIFY(!source.isDragging());
+    QVERIFY(third->isVisible());
+    QVERIFY(stayer->isVisible());
+    QVERIFY(!QWidget::keyboardGrabber());
+    QVERIFY(!placeholder->isVisible());
+    QVERIFY(!source.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
+}
+
+void TestDragGridWidget::mousePress_cancelSlotDisablesDrag_doesNotArmPress()
+{
+    // 回归测试：取消旧拖拽的 dragCanceled() 槽函数可能禁用拖拽。旧实现继续
+    // 用这次按下去设置 Pressed 目标，随后的左键移动会进入启动流程（创建镜像、
+    // 清焦点）后才因禁用回滚。禁用期间的按下不得再武装按下态。
+    DragGridWidget grid;
+    auto *first = createItem(QStringLiteral("first"));
+    auto *second = createItem(QStringLiteral("second"));
+    prepareGrid(&grid, first, second);
+    grid.setDragEnabled(true);
+    grid.activateWindow();
+    first->setFocus();
+    QCoreApplication::processEvents();
+    QCOMPARE(QApplication::focusWidget(), static_cast<QWidget *>(first));
+
+    QTest::keyClick(&grid, Qt::Key_Space);
+    QCoreApplication::processEvents();
+    QVERIFY(grid.isDragging());
+
+    connect(&grid, &DragGridWidget::dragCanceled, this, [&grid]() {
+        grid.setDragEnabled(false);
+    });
+
+    const QPoint pressPos = second->geometry().center();
+    sendMouseToGrid(&grid, QEvent::MouseButtonPress, pressPos, Qt::LeftButton, Qt::LeftButton);
+    QCoreApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QVERIFY(!grid.isDragging());
+    QVERIFY(!grid.dragEnabled());
+    QVERIFY(!grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
+
+    sendMouseToGrid(&grid, QEvent::MouseMove, pressPos + QPoint(40, 0), Qt::NoButton, Qt::LeftButton);
+    QVERIFY(!grid.isDragging());
+    QVERIFY(second->isVisible());
+    QVERIFY(!grid.findChild<QLabel *>(QStringLiteral("GridDragGhost")));
+    QVERIFY(!QWidget::keyboardGrabber());
+    QVERIFY(!QWidget::mouseGrabber());
 }
 
 QTEST_MAIN(TestDragGridWidget)
