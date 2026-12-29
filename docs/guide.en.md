@@ -58,14 +58,15 @@ See the [API contract](api.md) for the public behavior.
 - `DragGridWidget(QWidget *parent = nullptr)` — Create the grid container; the scroll area is resolved along the parent chain when a drag starts.
 - `QScrollArea *scrollArea() const` / `void setScrollArea(QScrollArea *)` — Get or set the effective scroll area; `setScrollArea(nullptr)` disables auto-scroll and stops ancestor resolution.
 - `bool dragEnabled() const` / `void setDragEnabled(bool enable)` — Query or enable/disable drag-and-drop reordering.
-- `bool isDragging() const` — Whether a drag is in progress (mouse or keyboard); already `true` inside a `dragStarted` slot and `false` inside `dragFinished` / `dragCanceled`.
+- `bool isDragging() const` — Whether a drag is in progress (mouse or keyboard); already `true` inside a `dragStarted` slot and `false` on entry to `dragFinished` / `dragCanceled`.
 - `int columnCount() const` / `void setColumnCount(int count)` — Query or set the number of columns.
 - `QSize minimumCellSize() const` / `void setMinimumCellSize(const QSize &size)` — Query or set the minimum cell size.
 - `bool equalCellSizeEnabled() const` / `void setEqualCellSizeEnabled(bool enable)` — Query or make all cells the same width.
 - `bool fillIncompleteRowEnabled() const` / `void setFillIncompleteRowEnabled(bool enable)` — Query or fill incomplete rows by spreading their remaining items across the row.
 - `void addWidget(QWidget *widget)` — Append an item; `void insertWidget(int index, QWidget *widget)` — Insert an item by `widgets()` order, clamping out-of-range indices. Added widgets are shown (hide a card after adding it if it must start hidden).
-- `void removeWidget(QWidget *widget)` / `void deleteWidget(QWidget *widget)` / `QWidget *takeWidget(int index)` — Remove items (`takeWidget` indexes by `widgets()` order). Removed widgets are hidden and unparented and are owned by the caller afterwards; call `show()` before displaying them outside the grid — re-adding to a grid shows them automatically. `deleteWidget()` and `clear()` use `deleteLater()`.
-- `void clear()` — Remove and destroy all items.
+- `void removeWidget(QWidget *widget)` / `QWidget *takeWidget(int index)` — Remove items (`takeWidget` indexes by `widgets()` order). Removed widgets are hidden and unparented and are owned by the caller afterwards; call `show()` before displaying them outside the grid — re-adding to a grid shows them automatically.
+- `void deleteWidget(QWidget *widget)` — Remove an item and schedule it for destruction with `deleteLater()`; do not access, show or re-add the object afterwards.
+- `void clear()` — Remove all items and schedule them for destruction with `deleteLater()`.
 - `int count() const` / `int widgetCount() const` / `QList<QWidget *> widgets() const` — Query current items; `count()` includes non-widget layout items, which occupy a grid slot as well, while `widgetCount()` counts managed widgets only.
 - `void orderChanged()` — Signal emitted after a reorder that changes the order (user drag or a successful `moveWidget`).
 - `void itemMoved(int from, int to)` — Signal emitted with the moved item's original and final index after a reorder that changes the order.
@@ -116,6 +117,8 @@ ctest --test-dir build --output-on-failure -C Release
 The complete integration example target is `YJDragGridQuickStart`; with Ninja Debug its executable is in `build/debug/examples/quickstart/`. The basic demo is in `build/debug/examples/basic/`. Multi-config generators add a configuration directory to these paths. On Windows, if the Qt DLLs are not found, add `%QTDIR%\bin` to `PATH` before running.
 
 ## Installation and integration
+
+You can also use the prebuilt archives from GitHub Releases (extract them and point `CMAKE_PREFIX_PATH` at the extracted folder). The Windows prebuilt zip, named `YJDragGrid-<tag>-Windows-msvc-x64-qt<5|6>.zip`, is an **MSVC x64 Release static library**: MinGW cannot link it, and an MSVC `Debug` target linking it directly hits CRT / `_ITERATOR_DEBUG_LEVEL` mismatches. For MinGW, `Debug` builds or other Qt versions, prefer FetchContent / `add_subdirectory` source integration below.
 
 ### install + find_package
 

@@ -8,6 +8,8 @@ CardWidget::CardWidget(QWidget *parent)
     ui->setupUi(this);
 
     setAttribute(Qt::WA_StyledBackground, true);
+    // 键盘 Space 拾取要求卡片或子控件能拿到焦点（与 quickstart 示例一致）。
+    setFocusPolicy(Qt::StrongFocus);
 }
 
 CardWidget::~CardWidget()

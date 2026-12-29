@@ -32,6 +32,8 @@ FetchContent_MakeAvailable(YJDragGrid)
 target_link_libraries(YourApp PRIVATE YJDragGrid::YJDragGrid)
 ```
 
+If you use a prebuilt archive from GitHub Releases instead: the Windows `-Windows-msvc-x64-` zip is an MSVC x64 Release static library (not link-compatible with MinGW or an MSVC `Debug` target). For other toolchains, build configurations or Qt versions, prefer the source integration above.
+
 ### 2. Create the grid
 
 ```cpp

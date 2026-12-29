@@ -9,6 +9,7 @@ on:
 jobs:
   build:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -37,11 +38,11 @@ jobs:
       - name: Configure (Unix)
         if: runner.os != 'Windows'
         env:
-          MACOSX_DEPLOYMENT_TARGET: "11.0"
+          MACOSX_DEPLOYMENT_TARGET: "12.0"
         run: |
           CMAKE_ARGS="-DCMAKE_BUILD_TYPE=Release -DYJDRAGGRID_BUILD_EXAMPLES=OFF"
           if [ "${{ runner.os }}" = "macOS" ]; then
-            CMAKE_ARGS="$CMAKE_ARGS -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0"
+            CMAKE_ARGS="$CMAKE_ARGS -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0"
           fi
           cmake -S . -B build $CMAKE_ARGS
 
@@ -166,6 +167,7 @@ jobs:
   # 使用的头文件主版本；单 Qt 安装的矩阵覆盖不到这条分支。
   subdirectory-dual-qt:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -204,6 +206,7 @@ jobs:
       # 完整 quickstart，避免集成示例随 API 演进而失效。
   examples:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -226,6 +229,7 @@ jobs:
   # 参与编译，只跑 Linux 等于这条分支从未在 Windows 上验证过。
   shared:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -317,6 +321,7 @@ jobs:
   # 越界 / 未定义行为检测。
   sanitizers:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -350,6 +355,7 @@ jobs:
   # 并不能阻止任何人合入新告警。
   warnings:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -360,11 +366,13 @@ jobs:
           version: '6.8.0'
           cache: true
 
+      # 基准不设性能阈值、不进单测，但纳入 -Werror 编译门禁防止 API 漂移。
       - name: Configure with -Werror
         run: >
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           -DYJDRAGGRID_WARNINGS_AS_ERRORS=ON
           -DYJDRAGGRID_BUILD_EXAMPLES=ON
+          -DYJDRAGGRID_BUILD_BENCHMARKS=ON
 
       - name: Build with -Werror
         run: cmake --build build --config Release
@@ -374,6 +382,7 @@ jobs:
   # 构建即零告警，所以这里是阻塞项，不再保留 continue-on-error。
   warnings-msvc:
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -388,7 +397,8 @@ jobs:
         run: >
           cmake -S . -B build
           -DYJDRAGGRID_WARNINGS_AS_ERRORS=ON
-          -DYJDRAGGRID_BUILD_EXAMPLES=OFF
+          -DYJDRAGGRID_BUILD_EXAMPLES=ON
+          -DYJDRAGGRID_BUILD_BENCHMARKS=ON
 
       - name: Build with -WX
         run: cmake --build build --config Release

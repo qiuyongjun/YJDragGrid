@@ -2,6 +2,7 @@
 #include <QPointer>
 #include <QPropertyAnimation>
 #include <QRegularExpression>
+#include <QSignalSpy>
 #include <QSpacerItem>
 #include <QTest>
 #include <QWidget>
@@ -66,6 +67,7 @@ private slots:
     void repeatedLayoutWithSameTarget_keepsAnimationProgress();
     void emptyLayout_prefersEmptyStateHeight();
     void takeAt_keepsBusinessDestroyedConnection();
+    void widgetRemoved_notEmittedOnWidgetOrLayoutDestruction();
 };
 
 void TestDragGridLayout::clearLayout(DragGridLayout *layout)
@@ -321,8 +323,8 @@ void TestDragGridLayout::targetIndexAt_mapsPositionsReasonably()
     // (50, 150) 位于第二行第一个
     QCOMPARE(layout->targetIndexAt(QPoint(50, 150)), 2);
 
-    // 超出边界应被 clamp
-    QVERIFY(layout->targetIndexAt(QPoint(999, 999)) >= 0);
+    // 超出边界应被 clamp 到末项索引（3 项布局末项为 2）
+    QCOMPARE(layout->targetIndexAt(QPoint(999, 999)), 2);
 
     clearLayout(layout);
 }
@@ -1456,6 +1458,33 @@ void TestDragGridLayout::takeAt_keepsBusinessDestroyedConnection()
 
     QCOMPARE(businessCalls, 1);
     QCOMPARE(layout.count(), 0);
+}
+
+void TestDragGridLayout::widgetRemoved_notEmittedOnWidgetOrLayoutDestruction()
+{
+    // 契约（DragGridLayout.h widgetRemoved 注释）：控件外部析构与布局自身析构
+    // 都不发 widgetRemoved，只有 takeAt() 类显式摘除才发。
+    QWidget container;
+    auto *layout = new DragGridLayout(&container);
+    container.setLayout(layout);
+    layout->setColumnCount(2);
+    layout->setMinimumCellSize(QSize(80, 80));
+    layout->setAnimationDuration(0);
+
+    auto *w1 = createLayoutItem();
+    auto *w2 = createLayoutItem();
+    layout->addWidget(w1);
+    layout->addWidget(w2);
+    layout->activate();
+
+    QSignalSpy removedSpy(layout, &DragGridLayout::widgetRemoved);
+    delete w1;
+    QCOMPARE(layout->count(), 1);
+    QCOMPARE(removedSpy.count(), 0);
+
+    delete layout;
+    QCOMPARE(removedSpy.count(), 0);
+    // w2 仍挂在 container 下，由 container 析构回收。
 }
 
 QTEST_MAIN(TestDragGridLayout)

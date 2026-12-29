@@ -32,6 +32,8 @@ FetchContent_MakeAvailable(YJDragGrid)
 target_link_libraries(YourApp PRIVATE YJDragGrid::YJDragGrid)
 ```
 
+若改用 GitHub Releases 的预编译包：Windows 的 `-Windows-msvc-x64-` zip 是 MSVC x64 Release 静态库（MinGW 或 MSVC `Debug` 工程不能直接用）；其他工具链、构建配置或 Qt 版本建议用上面的源码引入。
+
 ### 2. 创建网格
 
 ```cpp

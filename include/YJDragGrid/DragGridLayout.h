@@ -118,7 +118,9 @@ signals:
     void widgetAdded(QWidget *widget);
     // 控件布局项被 takeAt() 摘除时发出：宿主直接操作布局、QLayout::removeWidget()
     // 与跨布局 addWidget() 触发的自动摘除都会经过这里。控件本身仍存活，调用方
-    // 仍持有布局项；控件析构与布局自身析构触发的摘除不会发出。
+    // 仍持有布局项；控件析构与布局自身析构触发的摘除不会发出。直接用 takeAt()
+    // 摘除正在拖拽的卡片且卡片仍是网格子控件时，卡片会在下一轮事件循环恢复显示
+    // 在旧坐标上，调用方需自行接管其位置/显隐，避免与补位卡片重叠。
     void widgetRemoved(QWidget *widget);
 
 private:

@@ -250,6 +250,17 @@ void DragGridWidget::handleLayoutWidgetRemoved(QWidget *widget)
     removeDragKeyFilters(widget);
     disconnect(widget, &QObject::destroyed, this, &DragGridWidget::handleWidgetDestroyed);
 
+    if (widget == m_draggedWidget && m_dragState != DragState::Dragging) {
+        // startDragOperation 的同步回调里卡片被直接摘除：dragStarted 尚未发出，
+        // 只清启动现场、不补发 dragCanceled，也不重显（可见性交由摘除方决定）。
+        m_gridLayout->setIgnoredWidget(nullptr);
+        m_gridLayout->setPlaceholderIndex(-1);
+        cleanupDragUi();
+        updateEmptyState();
+        updateGeometry();
+        return;
+    }
+
     if (m_dragState == DragState::Dragging && widget == m_draggedWidget) {
         // 被拖卡片被摘走（典型是转交给另一个网格）：临时占位顺序不能提交。
         // 这里可能正处于 Qt 的 QLayout::addChildWidget() 内部，先同步做完全部
@@ -300,7 +311,9 @@ void DragGridWidget::handleWidgetDestroyed(QObject *obj)
         resetToIdle();
     }
 
-    if (m_dragState == DragState::Idle) {
+    // startDragOperation 期间 m_draggedWidget 已指向目标而状态仍是 Idle（键盘路径），
+    // 不能因为 Idle 提前返回而留下指向已析构卡片的 m_draggedWidget。
+    if (m_dragState == DragState::Idle && obj != static_cast<QObject *>(m_draggedWidget)) {
         // 布局侧回调已先摘除布局项；此处补齐容器侧的空状态刷新。
         updateEmptyState();
         updateGeometry();
@@ -326,7 +339,7 @@ void DragGridWidget::handleWidgetDestroyed(QObject *obj)
 
     // cleanupDragUi() 不触碰被拖拽控件，可安全在控件析构中调用；
     // 忽略标记和占位符索引需先复位，让布局回到无占位状态。
-    if (m_dragState == DragState::Dragging) {
+    if (m_dragState == DragState::Dragging || obj == static_cast<QObject *>(m_draggedWidget)) {
         m_gridLayout->setIgnoredWidget(nullptr);
         m_gridLayout->setPlaceholderIndex(-1);
     }
@@ -575,13 +588,16 @@ void DragGridWidget::setColumnCount(int columnCount)
     // 比较钳位之后的值：layout 会把列数收敛到至少 1 列，设 0 与设 1 是同一状态。
     const int previous = m_gridLayout->columnCount();
     m_gridLayout->setColumnCount(columnCount);
-    const int current = m_gridLayout->columnCount();
-    if (current == previous) {
+    if (m_gridLayout->columnCount() == previous) {
         return;
     }
     updateGeometry();
     refreshPlaceholderAfterLayoutChange();
-    emit columnCountChanged(current);
+    // 拖拽中上面的刷新会同步激活布局并派发 resize：槽内重入恢复原值并已通知时
+    // 不再补发；发出时回读实时值，避免把入口缓存值当成当前列数发出。
+    if (m_gridLayout->columnCount() != previous) {
+        emit columnCountChanged(m_gridLayout->columnCount());
+    }
 }
 
 QSize DragGridWidget::minimumCellSize() const
@@ -593,18 +609,21 @@ void DragGridWidget::setMinimumCellSize(const QSize &size)
 {
     const QSize previous = m_gridLayout->minimumCellSize();
     m_gridLayout->setMinimumCellSize(size);
-    const QSize current = m_gridLayout->minimumCellSize();
-    if (current == previous) {
+    if (m_gridLayout->minimumCellSize() == previous) {
         return;
     }
     updateGeometry();
     refreshPlaceholderAfterLayoutChange();
-    emit minimumCellSizeChanged(current);
+    // 与 setColumnCount 同理：同步布局刷新中的重入恢复不重复通知，参数取实时值。
+    if (m_gridLayout->minimumCellSize() != previous) {
+        emit minimumCellSizeChanged(m_gridLayout->minimumCellSize());
+    }
 }
 
 void DragGridWidget::setDragEnabled(bool enable)
 {
-    if (m_dragEnable == enable) {
+    const bool previous = m_dragEnable;
+    if (previous == enable) {
         // 值没变时只允许复位尚未越过阈值的按下。进行中的拖拽必须走
         // cancelDrag()：旧实现无条件把状态机打回 Idle，卡片却仍隐藏、
         // 占位符与镜像仍在，之后连释放都走不到落位。
@@ -631,7 +650,10 @@ void DragGridWidget::setDragEnabled(bool enable)
         resetToIdle();
     }
 
-    emit dragEnabledChanged(m_dragEnable);
+    // 内层重入 setDragEnabled(true) 若已把值改回入口值并发出通知，外层不再补发一次。
+    if (m_dragEnable != previous) {
+        emit dragEnabledChanged(m_dragEnable);
+    }
 }
 
 bool DragGridWidget::dragEnabled() const
@@ -899,7 +921,9 @@ void DragGridWidget::mousePressEvent(QMouseEvent *event)
         cancelDrag();
     }
     if (m_dragState == DragState::Dragging) {
-        // dragCanceled() 槽函数里开启了新一轮拖拽：保留它，本次按下不再覆盖。
+        // dragCanceled() 槽函数里开启了新一轮拖拽：保留它，本次按下不再覆盖；
+        // 同时忽略本次按下，避免它继续与后续物理释放配对。
+        QWidget::mousePressEvent(event);
         return;
     }
     resetToIdle();
@@ -980,6 +1004,12 @@ void DragGridWidget::mouseMoveEvent(QMouseEvent *event)
         QWidget::mouseMoveEvent(event);
         return;
     }
+    // 键盘拖拽未抓鼠标：忽略仍按住左键的无关移动（如重入拾取后尚未松开的旧按下），
+    // 避免改写键盘拖拽的落点与镜像；无按键悬停维持原行为。
+    if (mouseGrabber() != this && (event->buttons() & Qt::LeftButton)) {
+        QWidget::mouseMoveEvent(event);
+        return;
+    }
 
     const QPoint cursorPos = event->pos();
     updateDragFeedback(cursorPos);
@@ -995,6 +1025,12 @@ void DragGridWidget::mouseReleaseEvent(QMouseEvent *event)
     }
 
     if (m_dragState == DragState::Dragging) {
+        // 只有持有鼠标抓取的拖拽才由鼠标释放提交落位：键盘拖拽未抓鼠标，收到无关
+        // 释放（如重入拾取后旧物理按下松开）时不得误结束本轮拖拽。
+        if (mouseGrabber() != this) {
+            QWidget::mouseReleaseEvent(event);
+            return;
+        }
         // 释放事件的坐标才是最终落点：事件压缩可能丢掉最后一次 MouseMove，
         // 只按缓存的占位索引提交会把卡片放到旧格。坐标没变则不重算：拖拽中
         // 外部增删卡片后占位索引已随布局调整，重算会丢掉保持的落点槽位。
@@ -1215,6 +1251,12 @@ int DragGridWidget::indexOfWidget(const QWidget *widget) const
 
 bool DragGridWidget::startDragOperation(QWidget *widget, const QPoint &offset, bool mouseDrag)
 {
+    // 取消/落位的内部清理与顺序信号槽内不启动新拖拽：否则新 dragStarted 会排到
+    // 旧 dragCanceled / dragFinished 之前。终止信号本身发出时该守卫已解除。
+    if (m_dragTeardownActive) {
+        return false;
+    }
+
     // 上一轮摘除触发的取消通知若还排在队列里，先补发：新拖拽的 dragStarted
     // 必须排在上一轮的 dragCanceled 之后，监听方看到的生命周期才有序。
     // 槽函数可能销毁入参卡片，先用 QPointer 观察再取回。
@@ -1246,7 +1288,14 @@ bool DragGridWidget::startDragOperation(QWidget *widget, const QPoint &offset, b
     m_dragPointOffset = offset;
     m_dragGhostCursorOffset = QPoint();
 
-    createDragGhost(widget);
+    // 启动期间 m_dragState 尚未进入 Dragging（调用方在返回 true 后才 enterDraggingState），
+    // 但 grab/createDragGhost/clearFocus/hide/activate/show/grabMouse 都会同步跑业务代码，
+    // 因此每个可能派发事件的阶段之后都必须按同一口径复核。
+    const auto startIsStillValid = [this](QWidget *candidate) {
+        return candidate && m_dragEnable && m_draggedWidget == candidate
+                && m_dragState != DragState::Dragging
+                && isVisible() && indexOfWidget(candidate) >= 0;
+    };
 
     // 只清"仍属于本卡片"的临时状态：focusOut/hide 的槽函数若已接管拖拽
     //（取消或开始了另一张卡片的拖拽），不得清掉对方的状态。
@@ -1256,6 +1305,27 @@ bool DragGridWidget::startDragOperation(QWidget *widget, const QPoint &offset, b
             cleanupDragUi();
         }
     };
+
+    // 统一回滚：若已有重入开启的完整拖拽（Dragging）接管现场，绝不清它的镜像/占位/抓取，
+    // 只把本次已隐藏、且不再是当前被拖目标的卡片恢复显示；已被业务移出网格的卡片不强行放回。
+    const auto abortStart = [this, &guardedWidget, &rollbackStart]() {
+        if (m_dragState != DragState::Dragging) {
+            rollbackStart();
+        }
+        QWidget *current = guardedWidget.data();
+        if (current && current->isHidden() && m_draggedWidget != current
+                && indexOfWidget(current) >= 0) {
+            current->show();
+        }
+    };
+
+    createDragGhost(widget);
+
+    widget = guardedWidget.data();
+    if (!startIsStillValid(widget) || !m_dragGhostWidget) {
+        abortStart();
+        return false;
+    }
 
     // 焦点若在被拖拽控件（或其子控件）上，先收走焦点再隐藏：
     // 否则焦点会转移到下一个控件，QScrollArea 会随之滚动视口（Qt 6.9+ 行为），
@@ -1271,14 +1341,9 @@ bool DragGridWidget::startDragOperation(QWidget *widget, const QPoint &offset, b
     // 仍是本次拖拽目标、拖拽仍启用、容器仍可见"重新核对，任一失效都回滚。
     // 容器已隐藏仍继续启动时，卡片会停在被隐藏状态、占位符与镜像残留，且
     // 键盘抓取锁在一个不可见的控件上，用户没有任何可见的收尾入口。
-    const auto startIsStillValid = [this](QWidget *candidate) {
-        return candidate && m_dragEnable && m_draggedWidget == candidate
-                && isVisible() && indexOfWidget(candidate) >= 0;
-    };
-
     widget = guardedWidget.data();
     if (!startIsStillValid(widget)) {
-        rollbackStart();
+        abortStart();
         return false;
     }
     originalIndex = indexOfWidget(widget);
@@ -1289,13 +1354,7 @@ bool DragGridWidget::startDragOperation(QWidget *widget, const QPoint &offset, b
     // 重入路径，不复查就会带着已摘除的卡片进入 Dragging。
     widget = guardedWidget.data();
     if (!startIsStillValid(widget)) {
-        // 卡片是本函数隐藏的：仍受管时补一次 show() 恢复原状；已被业务方移出
-        // 网格的卡片保持其处理后的状态，不强行放回。
-        const bool restoreVisible = widget && indexOfWidget(widget) >= 0;
-        rollbackStart();
-        if (restoreVisible) {
-            widget->show();
-        }
+        abortStart();
         return false;
     }
 
@@ -1323,13 +1382,26 @@ bool DragGridWidget::startDragOperation(QWidget *widget, const QPoint &offset, b
     }
 
     if (mouseDrag) {
-        // 边缘自动滚动依赖真实鼠标位置，只在鼠标拖拽（已抓取鼠标）时启动定时器；
-        // 键盘拖拽的视口滚动由 ensurePlaceholderVisible() 负责。
         QWidget::grabMouse();
-        // 没有滚动区域时 autoScroll() 首行即返回，定时器空转只是白占 tick。
-        if (m_dragScrollArea) {
-            m_scrollTimer->start();
-        }
+    }
+
+    // 尾部的 activate()/占位符 show()/grabMouse() 同样同步跑业务代码：处理器若在此时
+    // 禁用拖拽、摘除或销毁卡片、隐藏网格或另起拖拽，上面的 hide() 复查已经过了，
+    // 必须在返回 true 前再核对一次，不能把失效现场交给 enterDraggingState。
+    widget = guardedWidget.data();
+    if (!startIsStillValid(widget)
+        || m_gridLayout->ignoredWidget() != widget
+        || m_gridLayout->placeholderIndex() < 0
+        || !m_dragGhostWidget) {
+        abortStart();
+        return false;
+    }
+
+    // 边缘自动滚动依赖真实鼠标位置，只在鼠标拖拽（已抓取鼠标）时启动定时器；
+    // 键盘拖拽的视口滚动由 ensurePlaceholderVisible() 负责。
+    // 没有滚动区域时 autoScroll() 首行即返回，定时器空转只是白占 tick。
+    if (mouseDrag && m_dragScrollArea) {
+        m_scrollTimer->start();
     }
     return true;
 }
@@ -1364,7 +1436,7 @@ void DragGridWidget::startKeyboardDrag()
     if (!startDragOperation(targetWidget, QPoint(targetWidget->width() / 2, targetWidget->height() / 2), false)) {
         return;
     }
-    enterDraggingState(targetWidget);
+    enterDraggingState(m_draggedWidget);
 }
 
 void DragGridWidget::resetToIdle()
@@ -1486,6 +1558,10 @@ void DragGridWidget::cleanupDragUi()
 
     m_scrollTimer->stop();
     m_dragScrollArea = nullptr;
+    // 布局层的忽略标记与占位索引一并复位：只隐藏占位符控件会留下占位槽与被忽略项，
+    // 启动尾段回滚等不经 resetDragStateForCancel 的路径也靠这里兜底。
+    m_gridLayout->setIgnoredWidget(nullptr);
+    m_gridLayout->setPlaceholderIndex(-1);
     clearDragGhost();
     m_placeholderWidget->hide();
     m_placeholderPulseAnimation->stop();
@@ -1514,6 +1590,10 @@ bool DragGridWidget::resetDragStateForCancel(bool restoreWidget)
     m_gridLayout->setIgnoredWidget(nullptr);
     m_gridLayout->setPlaceholderIndex(-1);
 
+    // 内部清理（cleanup/show/setFocus/activate）期间不允许重入开启新拖拽，
+    // 否则新 dragStarted 会排在 dragCanceled 之前。dragCanceled 在本函数返回后发出。
+    m_dragTeardownActive = true;
+
     // cleanupDragUi() 会同步隐藏占位符并派发事件，处理器可能在期间销毁被拖
     // 卡片；用 QPointer 跨越清理过程，销毁后不再 show()/setFocus()。
     QPointer<QWidget> draggedWidget = m_draggedWidget;
@@ -1528,6 +1608,7 @@ bool DragGridWidget::resetDragStateForCancel(bool restoreWidget)
     // show() 可能同步激活布局并清掉 dirty，这里再推一次，保证占位槽被回收。
     m_gridLayout->invalidate();
     m_gridLayout->activate();
+    m_dragTeardownActive = false;
     return true;
 }
 
@@ -1587,6 +1668,9 @@ bool DragGridWidget::finishDrag()
     // dragFinished：全程用 QPointer 观察，销毁后按 nullptr 通知，绝不交出裸指针。
     QPointer<QWidget> draggedWidget = m_draggedWidget;
 
+    // 收尾信号发出前不允许重入拾取插进新拖拽，保证 dragFinished 槽入口 isDragging() 为 false。
+    m_dragTeardownActive = true;
+
     // 对外报告的索引以 widgets() 的控件序为准；布局序可能含非 widget 项，
     // 直接暴露会让调用方与 orderUpdated() 给出的顺序对不上。
     const int movedFrom = widgets().indexOf(draggedWidget.data());
@@ -1628,6 +1712,8 @@ bool DragGridWidget::finishDrag()
         emit orderUpdated(widgets());
         emit orderChanged();
     }
+
+    m_dragTeardownActive = false;
 
     // dragFinished 一律发出（含落点未变的情形），且排在顺序信号之后：
     // 业务层先在 itemMoved/orderUpdated 里存新顺序，再在本信号里收尾 UI。
@@ -1683,16 +1769,21 @@ void DragGridWidget::refreshPlaceholderAfterLayoutChange(bool scrollToPlaceholde
 
 void DragGridWidget::createDragGhost(QWidget *source)
 {
-    if (!source) {
+    clearDragGhost();
+    QPointer<QWidget> sourceGuard = source;
+    if (!sourceGuard) {
         return;
     }
-
-    clearDragGhost();
 
     // grab() 返回的是 DPR-aware 位图：像素尺寸 = 逻辑尺寸 * devicePixelRatio。
     // scaled() 按设备像素处理，所以先归一到 DPR 1.0 再缩放，最后按原 DPR 交还，
     // 否则 150%/200% 缩放下镜像的逻辑尺寸会被缩小一半、锚点也随之偏移。
-    QPixmap sourcePixmap = source->grab();
+    // grab() 同步派发绘制事件、new QLabel/子事件也会触发过滤器和观察者：
+    // 处理期间源卡片或镜像可能被销毁，跨这些调用必须持 QPointer 复核。
+    QPixmap sourcePixmap = sourceGuard->grab();
+    if (!sourceGuard) {
+        return;
+    }
     const qreal sourceDpr = sourcePixmap.devicePixelRatio() > 0.0
             ? sourcePixmap.devicePixelRatio() : 1.0;
     sourcePixmap.setDevicePixelRatio(1.0);
@@ -1715,6 +1806,8 @@ void DragGridWidget::createDragGhost(QWidget *source)
     ghostPixmap.setDevicePixelRatio(sourceDpr);
 
     auto *ghost = new QLabel(this);
+    m_dragGhostWidget = ghost;
+    QPointer<QWidget> ghostGuard = ghost;
     ghost->setObjectName("GridDragGhost");
     ghost->setPixmap(ghostPixmap);
     ghost->resize(qRound(ghostPixmap.width() / sourceDpr),
@@ -1727,16 +1820,24 @@ void DragGridWidget::createDragGhost(QWidget *source)
     shadowEffect->setOffset(4, 4);
     ghost->setGraphicsEffect(shadowEffect);
 
-    const QPoint centerOffset((ghost->width() - source->width()) / 2,
-                              (ghost->height() - source->height()) / 2);
+    if (!sourceGuard || !ghostGuard) {
+        clearDragGhost();
+        return;
+    }
+
+    const QPoint centerOffset((ghost->width() - sourceGuard->width()) / 2,
+                              (ghost->height() - sourceGuard->height()) / 2);
     m_dragGhostCursorOffset = m_dragPointOffset + centerOffset;
 
     // 创建和移动使用同一个鼠标锚点，避免非中心按下时镜像突然偏移。
-    ghost->move(source->pos() - centerOffset);
+    ghost->move(sourceGuard->pos() - centerOffset);
     ghost->raise();
     ghost->show();
-
-    m_dragGhostWidget = ghost;
+    // show() 的同步处理器若绕开 cleanupDragUi 直接删掉镜像，把成员同步回 nullptr，
+    // 让紧随其后的 startDragOperation 复核能拦下这次启动（不新增 QPointer 成员以免改变类大小）。
+    if (!ghostGuard) {
+        m_dragGhostWidget = nullptr;
+    }
 }
 
 void DragGridWidget::updateDragGhostPosition(const QPoint &cursorPos)
@@ -1763,13 +1864,14 @@ void DragGridWidget::updateDragFeedback(const QPoint &cursorPos)
 
 void DragGridWidget::clearDragGhost()
 {
-    if (!m_dragGhostWidget) {
-        return;
-    }
-
-    m_dragGhostWidget->hide();
-    m_dragGhostWidget->deleteLater();
+    QPointer<QWidget> ghost = m_dragGhostWidget;
     m_dragGhostWidget = nullptr;
+    if (ghost) {
+        ghost->hide();
+    }
+    if (ghost) {
+        ghost->deleteLater();
+    }
 }
 
 void DragGridWidget::updateEmptyState()

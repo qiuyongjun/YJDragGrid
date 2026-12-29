@@ -24,8 +24,8 @@ option(YJDRAGGRID_BUILD_BENCHMARKS "Build YJDragGrid performance baseline execut
 # 导出文件一并塞进它的安装树，而宿主通常并不想分发这个依赖。顶层构建仍默认安装。
 option(YJDRAGGRID_INSTALL "Install YJDragGrid targets and headers" ${YJDRAGGRID_IS_TOP_LEVEL})
 option(YJDRAGGRID_INSTALL_EXAMPLES "Install YJDragGrid example applications" OFF)
-option(YJDRAGGRID_ENABLE_WARNINGS "Enable GCC/Clang warnings for YJDragGrid targets" ON)
-option(YJDRAGGRID_WARNINGS_AS_ERRORS "Treat GCC/Clang warnings as errors" OFF)
+option(YJDRAGGRID_ENABLE_WARNINGS "Enable GCC/Clang/MSVC warnings for YJDragGrid targets" ON)
+option(YJDRAGGRID_WARNINGS_AS_ERRORS "Treat GCC/Clang/MSVC warnings for YJDragGrid targets as errors" OFF)
 
 # 库的严格度靠编译器兜底：默认开启告警但不致命，CI 用
 # -DYJDRAGGRID_WARNINGS_AS_ERRORS=ON 收紧。用函数而不是全局变量，
@@ -40,6 +40,7 @@ function(yjdraggrid_apply_warnings target)
     # 上保持沉默，而不是用满屏第三方告警换覆盖率。
     if(MSVC)
         if(CMAKE_VERSION VERSION_LESS 3.24)
+            message(STATUS "YJDragGrid: skipping /W4 and /WX on MSVC with CMake < 3.24 (requires /external: support); pass -DYJDRAGGRID_ENABLE_WARNINGS=OFF to silence this notice")
             return()
         endif()
 
@@ -152,6 +153,12 @@ if(YJDRAGGRID_BUILD_TESTS)
         target_link_libraries(${test_name} PRIVATE YJDragGrid::YJDragGrid Qt${QT_VERSION_MAJOR}::Test)
         yjdraggrid_apply_warnings(${test_name})
         add_test(NAME ${test_name} COMMAND ${test_name})
+        # 用例涉及鼠标/键盘抓取与 QCursor::setPos：默认固定 offscreen，避免本地直接
+        # ctest 抢占真实桌面输入；同时设超时上限，防死循环回归挂满 CI/本地终端。
+        set_tests_properties(${test_name} PROPERTIES
+            TIMEOUT 120
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        )
     endforeach()
 endif()
 

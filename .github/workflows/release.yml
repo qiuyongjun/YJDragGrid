@@ -11,6 +11,7 @@ permissions:
 jobs:
   build-package:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -57,11 +58,11 @@ jobs:
       - name: Configure (Unix)
         if: runner.os != 'Windows'
         env:
-          MACOSX_DEPLOYMENT_TARGET: "11.0"
+          MACOSX_DEPLOYMENT_TARGET: "12.0"
         run: |
           CMAKE_ARGS="-DCMAKE_BUILD_TYPE=Release -DYJDRAGGRID_BUILD_EXAMPLES=OFF -DYJDRAGGRID_BUILD_TESTS=ON"
           if [ "${{ runner.os }}" = "macOS" ]; then
-            CMAKE_ARGS="$CMAKE_ARGS -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0"
+            CMAKE_ARGS="$CMAKE_ARGS -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0"
           fi
           cmake -S . -B build $CMAKE_ARGS
 
@@ -80,6 +81,8 @@ jobs:
 
       - name: Test (Windows)
         if: runner.os == 'Windows'
+        env:
+          QT_QPA_PLATFORM: offscreen
         run: ctest --test-dir build --output-on-failure -C Release
 
       - name: Install
@@ -116,11 +119,13 @@ jobs:
           tar czf "$ASSET" -C build/install .
           echo "ASSET_PATH=$ASSET" >> "$GITHUB_ENV"
 
+      # 默认 VS 生成器产出的是 MSVC Release 静态库；文件名必须带 msvc 标识，避免
+      # MinGW 用户误下载 MSVC .lib 链接失败。
       - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $asset = "YJDragGrid-$env:GITHUB_REF_NAME-${{ runner.os }}-${{ matrix.qt-major }}.zip"
+          $asset = "YJDragGrid-$env:GITHUB_REF_NAME-${{ runner.os }}-msvc-x64-${{ matrix.qt-major }}.zip"
           Compress-Archive -Path build/install/* -DestinationPath $asset
           "ASSET_PATH=$asset" | Out-File -FilePath $env:GITHUB_ENV -Append
 
@@ -134,6 +139,7 @@ jobs:
   release:
     needs: build-package
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -147,23 +153,25 @@ jobs:
       - name: Extract changelog notes
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
+          # 用固定子串匹配 "## [X.Y.Z]" 标题，避免版本号里的 "." 被当正则通配符。
           awk -v version="$VERSION" '
-            $0 ~ "^## \\[" version "\\]" { found = 1; next }
+            index($0, "## [" version "]") == 1 { found = 1; next }
             found && /^## \[/ { exit }
             found { print }
           ' CHANGELOG.md > RELEASE_NOTES.md
 
-          if [ ! -s RELEASE_NOTES.md ]; then
-            {
-              echo "Release ${GITHUB_REF_NAME}"
-              echo
-              echo "No matching CHANGELOG.md entry was found."
-            } > RELEASE_NOTES.md
+          # 缺对应版本段或段落为空时阻断发版，不带着占位说明发布。
+          if ! grep -q '[^[:space:]]' RELEASE_NOTES.md; then
+            echo "::error::CHANGELOG.md has no non-empty section for ${VERSION} (expected '## [${VERSION}]' heading)"
+            exit 1
           fi
 
-      - name: Create GitHub Release
+      # 产出草稿而非直接公开发布：维护者核对包与正文、补英文摘要后再手动 Publish。
+      # 注意重跑本 job 会按 body_path 覆盖正文（append_body 默认 false）。
+      - name: Create draft GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          draft: true
           body_path: RELEASE_NOTES.md
           files: dist/*
           fail_on_unmatched_files: true

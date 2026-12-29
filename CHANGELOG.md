@@ -16,13 +16,22 @@
 - 被动布局变化后占位符与镜像不刷新：移除 spacer、修改布局间距等操作只以 `QEvent::LayoutRequest` 到达容器，不经过任何容器层 setter，拖拽中的落点提示会停在旧矩形，直到下一次方向键或鼠标移动。现在 `LayoutRequest` 作为统一刷新入口重算两者，并刻意不滚动视口，避免布局一变化就把用户的滚动位置拽到占位符处。
 - 键盘拖拽中其他卡片被外部直接销毁（`delete`）后，拖拽镜像不会与占位符一起刷新：外部销毁路径只重画占位符并跳过镜像重定位与视口跟随，而通过 `removeWidget()` / `takeWidget()` 移除时两者都会对齐。镜像会停在删除前的坐标，直到下一次方向键才纠正。现在拖拽中的外部销毁与 API 移除共用同一刷新入口 `refreshPlaceholderAfterLayoutChange()`，镜像与视口跟随都按新槽位更新。
 - 摘除卡片时误断业务层的 `destroyed` 连接：`removeWidget()`、`takeWidget()` 与跨网格转移按接收者断开全部 `destroyed` 连接，连带移除业务代码以本网格为 receiver 的回调，卡片销毁后业务收不到通知。现在只断本组件自己建立的那条连接。
-- 取消拖拽后的无条件状态复位会把 `dragCanceled()` 槽函数里开始的第二轮拖拽打回空闲：取消收尾已把焦点交回卡片，槽函数里再次拾取会真实启动一轮新拖拽。`moveWidget()` 随后继续提交重排并清掉状态，卡片停在被隐藏状态、占位符仍可见、键盘抓取无人归还；`clear()` 同样留下可见镜像与未释放的抓取；拖拽中按下鼠标则会用 `Pressed` 直接覆盖新一轮 `Dragging`。现在 `moveWidget()` 遇到新拖拽时保留它并返回 `false` 且不改动顺序；`clear()` 只复位非拖拽态，由摘除路径经 `widgetRemoved` 正常取消新拖拽；`mousePressEvent()` 遇到新拖拽直接返回，不再覆盖。
+- 取消拖拽后的无条件状态复位会把 `dragCanceled()` 槽函数里开始的第二轮拖拽打回空闲：取消收尾已把焦点交回卡片，槽函数里再次拾取会真实启动一轮新拖拽。`moveWidget()` 随后继续提交重排并清掉状态，卡片停在被隐藏状态、占位符仍可见、键盘抓取无人归还；`clear()` 同样留下可见镜像与未释放的抓取；拖拽中按下鼠标则会用 `Pressed` 直接覆盖新一轮 `Dragging`。现在 `moveWidget()` 遇到新拖拽时保留它并返回 `false` 且不改动顺序；`clear()` 只复位非拖拽态，由摘除路径经 `widgetRemoved` 正常取消新拖拽；`mousePressEvent()` 遇到新拖拽直接返回并忽略本次按下，不再覆盖，也不让随后旧物理按下的释放/移动作用到新拖拽上；未抓鼠标的键盘拖拽也不再被无关的鼠标释放误提交落位。
 - 释放事件丢失后残留的 `Pressed` 态在再次按到空白区域时不会被清理：`cancelDrag()` 只处理 `Dragging`，`childAt()` 为空时直接返回，过期的按下目标与坐标原样保留，随后带左键的移动会把旧卡片拖起来。现在鼠标按下先清掉非拖拽的按下态，按在空白处不再残留 `Pressed`。
 - `DragGridLayout::takeAt()` 摘除控件时仍按接收者断开全部 `destroyed` 连接，与容器层刚修好的问题同一模式：业务代码以布局对象为 receiver 的销毁回调会被连带移除。布局改用成员函数建立自己的连接，摘除时只断这一条。
 - 拖拽启动在 `hide()` 之后没有重算被拖卡片的布局索引：`hide()` 同步派发的 Hide 处理器若移除、插入或重排了其他卡片，索引已经偏移，占位符仍按旧索引设置，落在被拖卡片槽位的后一格；直接按 Enter 落位会把顺序错误交换。现在 `hide()` 后的校验通过后按当前索引重新设置占位符。
 - 补发排队的 `dragCanceled()` 时，槽函数里再次拾取并开启新一轮拖拽会被随后的启动流程覆盖：旧实现继续覆盖 `m_draggedWidget`、镜像与占位符，原被拾起卡片停在隐藏状态且再也收不到收尾。现在 `startDragOperation()` 补发后检测到已处于拖拽中直接返回 `false`，保留新拖拽。
 - `mouseMoveEvent()` 在启动失败后无条件 `resetToIdle()`：启动钩子（`clearFocus()` / `hide()` 的同步事件）里若已重入开启另一轮拖拽，新拖拽会被打回空闲，留下隐藏卡片、占位符、镜像与无人归还的键盘抓取。现在仅在状态不是 `Dragging` 时复位。
 - `mousePressEvent()` 取消旧拖拽后没有复查 `dragEnabled`：`dragCanceled()` 槽函数禁用拖拽时，同一次按下仍会设置 `Pressed` 目标，随后的左键移动会进入启动流程、创建镜像并清焦点后才回滚。现在禁用后不再进入按下态。
+- 拖拽启动尾段存在未复查的重入窗口：`hide()` 后的复查通过后，流程还要执行 `grabKeyboard()`、`activate()`（布局激活）、`updatePlaceholder()`（占位符 `show()`）、脉冲启动与 `grabMouse()` 才返回 `true` 并进入 `Dragging`。这段同步回调里若禁用拖拽、移除（`removeWidget()` 或布局 `takeAt()`）或销毁被拖卡片，旧实现仍会进入 `Dragging` 并发出参数失效的 `dragStarted`；键盘启动时 `m_dragState` 尚为 `Idle`，卡片被销毁走 `handleWidgetDestroyed` 的 `Idle` 早退分支不清 `m_draggedWidget`，随后按 `Escape` 会在构造 `QPointer` 时触发段错误，而 `cancelDrag()`/`setDragEnabled(false)` 也退不出状态。现在每个同步回调阶段后（含返回 `true` 前的尾部总复核）都按同一判据复查，且取消/删除/摘除回调不再因状态未到 `Dragging` 而漏清启动目标；启动中止时不发 `dragStarted`（也不为未开始的尝试补发 `dragCanceled`），重入开启的新拖拽不被误清，被本次启动隐藏且未被他轮拖拽持有的卡片恢复可见，已被移出网格的卡片不强行重显；启动回滚同时复位布局层的忽略标记与占位索引（而非只隐藏占位符控件），不留残留空槽位。
+- 拖拽取消/落位的内部清理与顺序信号槽内可抢先开启新拖拽：`cancelDrag()` 在发 `dragCanceled()` 之前先执行 `draggedWidget->show()` / `setFocus()` / `activate()`，`finishDrag()` 在发 `dragFinished` 之前先执行 `show()` / `setFocus()` 与顺序信号。这些同步回调里若重入拾取下一张卡片，会发出 `dragStarted(新)` 在旧 `dragCanceled`/`dragFinished` 之前，并导致收尾槽入口 `isDragging()` 为 `true`（违背头文件契约）、取消槽里按“当前拖拽”处理的调用误伤新拖拽。现在内部清理阶段与顺序信号槽内不启动新拖拽，终止信号发出前解除守卫：进入 `dragCanceled`/`dragFinished` 槽时 `isDragging()` 恒为 `false`，新 `dragStarted` 不会早于旧终止信号开始发出，而 `dragCanceled`/`dragFinished` 槽内再次拾取仍然支持。
+- `createDragGhost()` 在源卡片绘制抓取或新建镜像子控件触发同步事件期间缺少存活保护：处理器若销毁源卡片，后续读取 `source` 宽高与位置属于释放后访问。镜像创建在函数内部用局部 `QPointer` 守护源卡片与镜像并在同步事件后复核，`startDragOperation()` 在创建镜像后立刻复查整体启动有效性；清理镜像时先摘成员再隐藏/延迟删除，避免隐藏事件里销毁镜像导致二次解引用（不新增 `QPointer` 成员、保持类大小不变）。
+- `setDragEnabled()` 在 `dragCanceled` 槽内重入改回相反值时重复发 `dragEnabledChanged`：`setDragEnabled(false)` 先把成员置 `false` 再取消，槽内调用 `setDragEnabled(true)` 把成员改回 `true` 并已发过一次通知，外层返回后又按成员当前值再发一次 `true`（属性净变化为零却收到两次同值信号）。现在按函数入口保存的原值比对，只有最终值与入口值不同才由本层发出通知。`setColumnCount()` 与 `setMinimumCellSize()` 在发通知前会同步激活布局并派发 `resize` 事件，存在同类重入恢复窗口，且原先会发出入口缓存的旧值，现一并改为按入口原值比对并回读实时值发出。
+
+### Changed
+
+- 示例与构建门禁：`examples/basic` 的 `CardWidget` 显式设置 `Qt::StrongFocus`（此前卡片主体不可聚焦，点卡片文字区后按 `Space` 无法键盘拾取），并清理 `style.qss` 中无对应控件的 `#demoControlPanel` 死规则。CTest 为每个测试固定 `QT_QPA_PLATFORM=offscreen` 与 `TIMEOUT=120`，本地直接 `ctest` 不再抢占真实桌面鼠标键盘；CI 各 job 增加 `timeout-minutes`；`release.yml` Windows 测试补设 `offscreen` 环境变量（并在 CTest 属性层兜底）。
+- 发布流程与预编译包：Windows 预编译 zip 文件名改为 `YJDragGrid-<tag>-Windows-msvc-x64-qt<5|6>.zip`，明确标注 MSVC x64 Release 静态库（MinGW 不可链接、MSVC Debug 直接链会有 CRT 不匹配，README/guide/release 文档已注明推荐源码引入的边界）。GitHub Release 工作流改为产出 `draft` 草稿（维护者核对 5 个包与 CHANGELOG 正文、补英文摘要后手动 Publish），CHANGELOG 缺少对应版本非空段落时直接失败阻断；macOS 部署目标由 `11.0` 调整为 `12.0`（对齐 Qt 6.9 最低系统要求）；GCC `-Werror` 与 MSVC `/WX` 门禁分别纳入基准工具与示例编译。
 
 ## [1.0.1] - 2026-12-14
 

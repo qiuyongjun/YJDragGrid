@@ -39,7 +39,7 @@ grid->setDragHandleProvider([](QWidget *card) -> QWidget * {
 
 ## 外观定制
 
-占位符自带默认外观（浅色填充 + 面板边框），无需额外样式即可看见落点。任意 `#GridPlaceholder` 规则会覆盖默认背景与边框；只设置半透明背景色时会叠加在内置填充上，需要精确颜色时请用不透明色：
+占位符自带默认外观（半透明高亮色填充 + 面板边框），无需额外样式即可看见落点。任意 `#GridPlaceholder` 规则会覆盖默认背景与边框；只设置半透明背景色时会叠加在内置填充上，需要精确颜色时请用不透明色：
 
 ```css
 #GridPlaceholder {
@@ -53,24 +53,25 @@ grid->setDragHandleProvider([](QWidget *card) -> QWidget * {
 
 ## 完整 API
 
-公共行为契约见 [API 行为契约](api.md)。
+公共行为契约见 [API 行为契约](api.zh.md)。
 
 - `DragGridWidget(QWidget *parent = nullptr)` — 创建网格容器；滚动区在拖拽开始时沿父级链解析。
 - `QScrollArea *scrollArea() const` / `void setScrollArea(QScrollArea *)` — 返回/指定生效的滚动区域；`setScrollArea(nullptr)` 主动关闭自动滚动并停止父级链解析。
 - `bool dragEnabled() const` / `void setDragEnabled(bool enable)` — 查询或启用/禁用拖拽重排。
-- `bool isDragging() const` — 当前是否处于拖拽中（鼠标或键盘）；`dragStarted` 槽内已返回 `true`，`dragFinished` / `dragCanceled` 槽内返回 `false`。
+- `bool isDragging() const` — 当前是否处于拖拽中（鼠标或键盘）；`dragStarted` 槽内已返回 `true`，进入 `dragFinished` / `dragCanceled` 槽时返回 `false`。
 - `int columnCount() const` / `void setColumnCount(int count)` — 查询或设置列数。
 - `QSize minimumCellSize() const` / `void setMinimumCellSize(const QSize &size)` — 查询或设置单元格最小尺寸。
 - `bool equalCellSizeEnabled() const` / `void setEqualCellSizeEnabled(bool enable)` — 查询或设置是否让所有单元格等宽。
 - `bool fillIncompleteRowEnabled() const` / `void setFillIncompleteRowEnabled(bool enable)` — 查询或设置不完整行是否按剩余项目数填满整行。
 - `void addWidget(QWidget *widget)` — 追加子控件；`void insertWidget(int index, QWidget *widget)` — 按 `widgets()` 顺序插入子控件，越界索引会收敛到有效范围。加入的控件会被显示（显式隐藏的卡片需在加入之后再隐藏）。
-- `void removeWidget(QWidget *widget)` / `void deleteWidget(QWidget *widget)` / `QWidget *takeWidget(int index)` — 移除子控件（`takeWidget` 的索引按 `widgets()` 顺序）；控件会被隐藏并解除父子关系，之后由调用方管理（在网格外显示需自行 `show()`，重新加入网格会自动显示）；`deleteWidget()` 与 `clear()` 使用 `deleteLater()`。
-- `void clear()` — 清空并销毁所有子控件。
+- `void removeWidget(QWidget *widget)` / `QWidget *takeWidget(int index)` — 移除子控件（`takeWidget` 的索引按 `widgets()` 顺序）；控件会被隐藏并解除父子关系，之后由调用方管理（在网格外显示需自行 `show()`，重新加入网格会自动显示）。
+- `void deleteWidget(QWidget *widget)` — 移除并用 `deleteLater()` 销毁子控件；调用后不要再访问、显示或重新加入该对象。
+- `void clear()` — 清空并用 `deleteLater()` 销毁所有子控件。
 - `int count() const` / `int widgetCount() const` — 布局项数量（含 spacer 等非 widget 项，它们同样占用网格槽位）/ 受管控件数量（只数控件）；`QList<QWidget *> widgets() const` — 当前控件顺序。
 - `void orderChanged()` — 重排导致顺序变化后发出的信号（用户拖拽或成功的 `moveWidget`）。
 - `void itemMoved(int from, int to)` — 重排导致顺序变化后发出移动前后的索引（按 `widgets()` 顺序）。
 - `void orderUpdated(const QList<QWidget *> &widgets)` — 重排导致顺序变化后发出完整顺序。
-- `void dragStarted(QWidget *)` / `void dragPlaceholderChanged(int)` / `void dragCanceled()` / `void dragFinished(QWidget *, int from, int to)` — 拖拽生命周期信号，顺序与语义见 [api.md](api.md)。
+- `void dragStarted(QWidget *)` / `void dragPlaceholderChanged(int)` / `void dragCanceled()` / `void dragFinished(QWidget *, int from, int to)` — 拖拽生命周期信号，顺序与语义见 [api.zh.md](api.zh.md)。
 - `QWidget *widgetAt(int index)` / `int indexOf(const QWidget *)` — 按 `widgets()` 顺序查询控件与它的索引。
 - `bool moveWidget(int from, int to)` — 程序化重排到最终位置；索引越界或位置未变返回 `false`，拖动中调用会先取消当前拖拽，取消后按原卡片身份重新定位（卡片已被移除则返回 `false`），成功后发出重排信号。`dragCanceled()` 槽函数里开始新一轮拖拽时同样返回 `false`，保留新拖拽不改动。
 - `int dragThreshold() / void setDragThreshold(int)` — 触发拖拽的按压移动阈值（像素，默认 6）。
@@ -116,6 +117,8 @@ ctest --test-dir build --output-on-failure -C Release
 完整接入示例目标为 `YJDragGridQuickStart`，Ninja Debug 下程序位于 `build/debug/examples/quickstart/`。基本演示程序位于 `build/debug/examples/basic/`。多配置生成器会在路径中增加配置目录。Windows 上提示找不到 Qt DLL 时，把 `%QTDIR%\bin` 加入 `PATH` 后再运行。
 
 ## 安装与引入
+
+也可以直接用 GitHub Releases 的预编译包（解压后把 `CMAKE_PREFIX_PATH` 指向解压目录即可）。注意 Windows 预编译包名为 `YJDragGrid-<tag>-Windows-msvc-x64-qt<5|6>.zip`，是 **MSVC x64 Release 静态库**：MinGW 不能链接，MSVC `Debug` 工程直接链接也会遇到 CRT/`_ITERATOR_DEBUG_LEVEL` 不匹配。MinGW、`Debug` 或其他 Qt 版本建议用下面的 FetchContent / `add_subdirectory` 源码引入。
 
 ### 安装后 find_package
 

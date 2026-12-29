@@ -106,7 +106,7 @@ public:
     bool dragEnabled() const;
     // 返回当前是否处于拖拽中（鼠标或键盘拖拽）。业务层在拖拽期间需要禁用
     // 自己的删除/保存等动作时，用本函数判断，不必自己维护影子状态。
-    // 在 dragStarted 槽内已经返回 true；dragFinished / dragCanceled 槽内返回 false。
+    // 在 dragStarted 槽内已经返回 true；进入 dragFinished / dragCanceled 槽时返回 false。
     bool isDragging() const;
 
     // 返回触发拖拽所需的鼠标移动阈值。
@@ -121,8 +121,8 @@ public:
 
     // 返回当前拖拽手柄控件。
     QWidget *dragHandle() const;
-    // 设置拖拽手柄；仅手柄自身或其子控件可启动拖拽。
-    // 手柄必须位于某个已加入网格的卡片子树内，否则拖拽永远不会启动。
+    // 设置鼠标拖拽手柄；仅手柄自身或其子控件可启动鼠标拖拽（键盘 Space 拾取不受手柄限制）。
+    // 手柄必须位于某个已加入网格的卡片子树内，否则鼠标拖拽永远不会启动。
     void setDragHandle(QWidget *handle);
     // 设置每卡片手柄解析器；传入空 std::function 取消解析器并回落到 setDragHandle()。
     void setDragHandleProvider(DragHandleProvider provider);
@@ -180,7 +180,8 @@ public:
 
 signals:
     // 配置属性变化通知。每个 Q_PROPERTY 都配有对应的 NOTIFY 信号，参数是
-    // 钳位之后实际生效的取值；重复设置同一个值不会发出。
+    // 钳位之后实际生效的取值；重复设置同一个值不会发出。重入嵌套修改时，
+    // 外层不会重复补发内层已经恢复并通知过的值。
     void columnCountChanged(int columnCount);
     void minimumCellSizeChanged(const QSize &size);
     void dragEnabledChanged(bool enabled);
@@ -211,12 +212,16 @@ signals:
     // 触发；外部增删导致布局自动调整占位索引时不会发出。结束与取消不单独发 -1，
     // 用 dragFinished / dragCanceled 收尾即可。
     void dragPlaceholderChanged(int index);
-    // 拖拽被取消：Escape、setDragEnabled(false)、通过 removeWidget()/deleteWidget()/
-    // takeWidget()/clear() 移除被拖拽卡片。取消不改变顺序。布局摘除路径
-    //（宿主 takeAt() / 跨网格转移）先同步收尾，本信号在转移调用返回后发出，
-    // 槽函数可以安全销毁卡片。
-    // 被拖拽卡片被外部直接 delete 时不发本信号——此时对象正在析构，
-    // 把它的指针交给槽函数只会换来悬垂引用。
+    // 拖拽被取消：常见触发包括 Escape、setDragEnabled(false)、通过 removeWidget()/
+    // deleteWidget()/takeWidget()/clear() 移除被拖拽卡片、拖拽中隐藏网格、键盘拖拽中
+    // 按下鼠标左键。取消不改变顺序。布局摘除路径（宿主 takeAt() / 跨网格转移）先同步
+    // 收尾，本信号在转移调用返回后发出，槽函数可以安全销毁卡片。直接经布局 takeAt()
+    // 摘除且卡片仍是本网格子控件时，恢复显示也排到事件循环下一轮执行，且不再主动
+    // setFocus()；此时卡片已不在布局中，调用方需自行接管其位置，避免与补位卡片重叠。
+    // 进入本信号槽时 isDragging() 为 false；槽内允许再次拾取新拖拽（新拖拽的 dragStarted
+    // 在本信号开始发出之后才发出）。拖拽内部清理（恢复显示/焦点/布局）期间与顺序信号
+    // 槽内的重入拾取不会启动新拖拽，请在收尾信号返回后再拾取。
+    // 被拖拽卡片被外部直接 delete 或网格容器自身析构时不发本信号。
     void dragCanceled();
     // 拖拽落位完成，参数为被拖拽卡片与它在 widgets() 顺序中的前后索引。
     // 顺序信号（itemMoved / orderUpdated / orderChanged）先于本信号发出，
@@ -357,6 +362,9 @@ private:
     // 的槽函数若同步销毁卡片，Qt 返回后会继续访问已释放对象；该标记把通知
     // 排队到调用栈退出之后，并保证一次取消只发一次信号。
     bool m_dragCancelPending = false;
+    // 取消/落位的内部清理与顺序信号阶段置位，阻止重入拾取把新 dragStarted 插到
+    // dragCanceled / dragFinished 之前；终止信号本身发出前已复位。
+    bool m_dragTeardownActive = false;
     // 析构标记。析构函数会先断开受管控件与定时器到本对象的连接；该标记是二次
     // 防护，覆盖将来新增的连接，避免回调进入成员已结束生命周期的对象。
     bool m_destructing = false;

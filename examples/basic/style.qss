@@ -13,19 +13,6 @@ QScrollArea > QWidget > QWidget {
     background-color: #f5f6fa;
 }
 
-/* 示例控制面板 */
-#demoControlPanel {
-    background-color: #ffffff;
-    border: 1px solid #e1e4e8;
-    border-radius: 10px;
-}
-
-#demoControlPanel QLabel {
-    color: #3c4043;
-    font-size: 13px;
-    font-weight: 600;
-}
-
 QSpinBox {
     min-width: 72px;
     background-color: #ffffff;
