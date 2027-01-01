@@ -169,7 +169,7 @@ jobs:
       # 产出草稿而非直接公开发布：维护者核对包与正文、补英文摘要后再手动 Publish。
       # 注意重跑本 job 会按 body_path 覆盖正文（append_body 默认 false）。
       - name: Create draft GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           draft: true
           body_path: RELEASE_NOTES.md
